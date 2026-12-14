@@ -489,6 +489,7 @@ function formatCurrency(val: number): string {
 }
 
 addBtn.addEventListener('click', () => {
+    descriptionInput.blur();
     const cleanStr = currentInput.replace(/\./g, '').replace(',', '.');
     const numericVal = parseFloat(cleanStr);
     if (isNaN(numericVal) || numericVal <= 0) {
@@ -913,10 +914,20 @@ function showCartUndoToast(itemLabel: string, onUndo: () => void, duration = 450
     undoBtn.type = 'button';
     undoBtn.className = 'cart-toast-undo-btn';
     undoBtn.textContent = 'Annulla';
-    undoBtn.addEventListener('click', () => {
+    let undoHandled = false;
+    const handleCartUndo = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (undoHandled) return;
+        undoHandled = true;
         onUndo();
         hideCartToast();
+    };
+    undoBtn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        handleCartUndo(e);
     });
+    undoBtn.addEventListener('click', handleCartUndo);
 
     cartToast.appendChild(msgEl);
     cartToast.appendChild(undoBtn);
@@ -1087,8 +1098,14 @@ function showToast(msg: string, onUndo: (() => boolean) | null = null, duration 
         undoButton.type = 'button';
         undoButton.className = 'toast-undo-btn';
         undoButton.textContent = 'ANNULLA';
-        undoButton.addEventListener('click', () => {
+        let undoHandled = false;
+        const handleHomeUndo = (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (undoHandled) return;
+            undoHandled = true;
             if (toastTimeout) clearTimeout(toastTimeout);
+            triggerHaptic('light');
             const undone = onUndo();
             toast.replaceChildren();
             const feedback = document.createElement('div');
@@ -1098,7 +1115,12 @@ function showToast(msg: string, onUndo: (() => boolean) | null = null, duration 
             toast.classList.add('show');
             positionToast();
             toastTimeout = setTimeout(() => toast.classList.remove('show'), 1800);
+        };
+        undoButton.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            handleHomeUndo(e);
         });
+        undoButton.addEventListener('click', handleHomeUndo);
         toast.appendChild(undoButton);
     }
 
