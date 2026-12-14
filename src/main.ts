@@ -54,7 +54,6 @@ declare global {
         webkitSpeechRecognition?: SpeechRecognitionConstructor;
         changeQty: (id: number, delta: number) => void;
         editItem: (id: number) => void;
-        confirmRemove: (id: number) => void;
     }
 }
 
@@ -84,6 +83,7 @@ const cancelEditBtn = document.getElementById('cancelEditBtn') as HTMLButtonElem
 const exitBtn = document.getElementById('exitBtn') as HTMLButtonElement | null;
 const backspaceBtn = document.getElementById('backspaceBtn') as HTMLButtonElement | null;
 const clearBtn = document.getElementById('clearBtn') as HTMLButtonElement | null;
+const cartToast = document.getElementById('cartToast') as HTMLElement | null;
 const descriptionContainer = document.querySelector('.description-container') as HTMLElement | null;
 const editDescContainer = document.querySelector('.edit-desc-container') as HTMLElement | null;
 
@@ -547,12 +547,28 @@ function updateUI(): void {
     cart.forEach((item, index) => {
         const subtotal = formatCurrency(item.price * item.quantity);
         const unitPrice = formatCurrency(item.price);
-        const row = document.createElement('div');
-        row.className = 'item-row';
         const displayDescription = item.description && item.description.trim()
             ? item.description.trim()
             : `Art. ${cart.length - index}`;
 
+        const wrapper = document.createElement('div');
+        wrapper.className = 'item-swipe-wrapper';
+
+        const bg = document.createElement('div');
+        bg.className = 'item-swipe-bg';
+        bg.setAttribute('aria-hidden', 'true');
+        bg.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                <path d="M10 11v6"/>
+                <path d="M14 11v6"/>
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+            </svg>
+        `;
+
+        const row = document.createElement('div');
+        row.className = 'item-row';
         row.innerHTML = `
             <div class="item-top-row">
                 <strong class="item-name" title="${escapeHtml(displayDescription)}">${escapeHtml(displayDescription)}</strong>
@@ -574,17 +590,112 @@ function updateUI(): void {
                 </div>
                 <div class="item-subtotal-actions">
                     <div class="item-subtotal">${subtotal}</div>
-                    <button class="item-del-btn" type="button" onclick="confirmRemove(${item.id})" aria-label="Elimina articolo" title="Elimina articolo">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
-                    </button>
                 </div>
             </div>
         `;
-        itemsContainer.appendChild(row);
+
+        attachItemSwipeToDelete(row, bg, item.id);
+        wrapper.appendChild(bg);
+        wrapper.appendChild(row);
+        itemsContainer.appendChild(wrapper);
     });
+}
+
+function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: number): void {
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let currentDx = 0;
+    let activePointerId: number | null = null;
+    let direction: 'horizontal' | 'vertical' | null = null;
+    let thresholdReached = false;
+    let removing = false;
+
+    const resetSwipe = () => {
+        activePointerId = null;
+        direction = null;
+        currentDx = 0;
+        thresholdReached = false;
+        row.classList.remove('swiping');
+        bg.classList.remove('ready');
+        row.style.transform = '';
+    };
+
+    row.addEventListener('pointerdown', (e) => {
+        if (removing || e.button !== 0) return;
+        if ((e.target as HTMLElement | null)?.closest('button')) return;
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        startTime = Date.now();
+        currentDx = 0;
+        direction = null;
+        thresholdReached = false;
+    });
+
+    row.addEventListener('pointermove', (e) => {
+        if (removing || activePointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (direction === null) {
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                direction = 'vertical';
+                return;
+            }
+            if (dx > 10 && dx > Math.abs(dy) * 1.2) {
+                direction = 'horizontal';
+                row.classList.add('swiping');
+                try { row.setPointerCapture(e.pointerId); } catch (_err) {}
+            } else if (dx < -10) {
+                direction = 'vertical';
+                return;
+            }
+        }
+
+        if (direction !== 'horizontal') return;
+
+        currentDx = Math.max(0, dx);
+        row.style.transform = `translateX(${currentDx}px)`;
+
+        const threshold = Math.min(row.offsetWidth * 0.35, 110);
+        const nowReady = currentDx >= threshold;
+        if (nowReady !== thresholdReached) {
+            thresholdReached = nowReady;
+            bg.classList.toggle('ready', nowReady);
+            if (nowReady) {
+                triggerHaptic('light');
+            }
+        }
+    });
+
+    const finishSwipe = (e: PointerEvent) => {
+        if (removing || activePointerId !== e.pointerId) return;
+        if (direction !== 'horizontal') {
+            resetSwipe();
+            return;
+        }
+
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const velocity = currentDx / elapsed;
+        const threshold = Math.min(row.offsetWidth * 0.35, 110);
+        const shouldDelete = e.type === 'pointerup' && (currentDx >= threshold || (currentDx > 48 && velocity > 0.45));
+
+        row.classList.remove('swiping');
+        if (shouldDelete) {
+            removing = true;
+            triggerHaptic('medium');
+            row.style.transform = 'translateX(108%)';
+            setTimeout(() => {
+                removeItemWithUndo(itemId);
+            }, 190);
+        } else {
+            resetSwipe();
+        }
+    };
+
+    row.addEventListener('pointerup', finishSwipe);
+    row.addEventListener('pointercancel', finishSwipe);
 }
 
 window.changeQty = function(id: number, delta: number): void {
@@ -609,6 +720,48 @@ function escapeHtml(value: string): string {
     };
     return String(value).replace(/[&<>"']/g, character => map[character]);
 }
+
+function attachSelectAllOnTap(input: HTMLInputElement): void {
+    let selectAllPending = false;
+
+    const selectAll = () => {
+        try {
+            input.setSelectionRange(0, input.value.length);
+        } catch {
+            input.select();
+        }
+    };
+
+    input.addEventListener('focus', () => {
+        selectAllPending = true;
+        selectAll();
+        requestAnimationFrame(selectAll);
+        setTimeout(selectAll, 0);
+    });
+
+    input.addEventListener('mouseup', (e) => {
+        if (selectAllPending) {
+            e.preventDefault();
+        }
+    });
+
+    input.addEventListener('click', () => {
+        if (selectAllPending) {
+            selectAll();
+        }
+    });
+
+    input.addEventListener('input', () => {
+        selectAllPending = false;
+    });
+
+    input.addEventListener('blur', () => {
+        selectAllPending = false;
+    });
+}
+
+attachSelectAllOnTap(editDescriptionInput);
+attachSelectAllOnTap(editPriceInput);
 
 window.editItem = function(id: number): void {
     const item = cart.find(i => i.id === id);
@@ -635,8 +788,7 @@ window.editItem = function(id: number): void {
     editModal.classList.add('active');
     editModal.setAttribute('aria-hidden', 'false');
     editDescriptionInput.focus({ preventScroll: true });
-    const cursorEnd = editDescriptionInput.value.length;
-    editDescriptionInput.setSelectionRange(cursorEnd, cursorEnd);
+    editDescriptionInput.setSelectionRange(0, editDescriptionInput.value.length);
 };
 
 function closeEditModal(): void {
@@ -656,10 +808,6 @@ function closeEditModal(): void {
 }
 
 cancelEditBtn.addEventListener('click', closeEditModal);
-
-editModal.addEventListener('click', event => {
-    if (event.target === editModal) closeEditModal();
-});
 
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -734,24 +882,139 @@ actionConfirmBtn.addEventListener('click', () => {
     }
     closeConfirmModal();
 });
-confirmModal.addEventListener('click', (e) => {
-    if (e.target === confirmModal) closeConfirmModal();
-});
 
-window.confirmRemove = function(id: number): void {
-    const item = cart.find(i => i.id === id);
-    const name = item && item.description && item.description.trim() ? item.description.trim() : 'questo articolo';
-    showInAppConfirm('Elimina articolo', `Vuoi rimuovere "${name}" dal carrello?`, 'Elimina', () => {
-        const wasLatest = cart[0] && cart[0].id === id;
-        cart = cart.filter(i => i.id !== id);
-        if (cart.length === 0) {
-            lastPrice = 0;
-        } else if (wasLatest) {
-            lastPrice = cart[0].price;
+let cartToastTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function hideCartToast(): void {
+    if (cartToastTimeout) {
+        clearTimeout(cartToastTimeout);
+        cartToastTimeout = null;
+    }
+    if (!cartToast) return;
+    cartToast.classList.remove('show', 'swiping');
+    cartToast.style.transform = '';
+    cartToast.style.opacity = '';
+}
+
+function showCartUndoToast(itemLabel: string, onUndo: () => void, duration = 4500): void {
+    if (!cartToast) return;
+    if (cartToastTimeout) clearTimeout(cartToastTimeout);
+
+    cartToast.classList.remove('swiping');
+    cartToast.style.transform = '';
+    cartToast.style.opacity = '';
+    cartToast.replaceChildren();
+
+    const msgEl = document.createElement('span');
+    msgEl.className = 'cart-toast-msg';
+    msgEl.textContent = `Rimosso: ${itemLabel}`;
+
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'cart-toast-undo-btn';
+    undoBtn.textContent = 'Annulla';
+    undoBtn.addEventListener('click', () => {
+        onUndo();
+        hideCartToast();
+    });
+
+    cartToast.appendChild(msgEl);
+    cartToast.appendChild(undoBtn);
+    cartToast.classList.add('show');
+
+    cartToastTimeout = setTimeout(() => {
+        hideCartToast();
+    }, duration);
+}
+
+// Swipe a destra sul toast del carrello per chiuderlo anticipatamente
+if (cartToast) {
+    let toastStartX = 0;
+    let toastStartY = 0;
+    let toastDx = 0;
+    let toastPointerId: number | null = null;
+    let toastSwiping = false;
+
+    cartToast.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if ((e.target as HTMLElement | null)?.closest('button')) return;
+        toastPointerId = e.pointerId;
+        toastStartX = e.clientX;
+        toastStartY = e.clientY;
+        toastDx = 0;
+        toastSwiping = false;
+    });
+
+    cartToast.addEventListener('pointermove', (e) => {
+        if (toastPointerId !== e.pointerId) return;
+        const dx = e.clientX - toastStartX;
+        const dy = e.clientY - toastStartY;
+
+        if (!toastSwiping) {
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                toastPointerId = null;
+                return;
+            }
+            if (dx > 8 && dx > Math.abs(dy)) {
+                toastSwiping = true;
+                cartToast.classList.add('swiping');
+                try { cartToast.setPointerCapture(e.pointerId); } catch (_err) {}
+            }
         }
+
+        if (!toastSwiping) return;
+        toastDx = Math.max(0, dx);
+        cartToast.style.transform = `translateX(${toastDx}px)`;
+        cartToast.style.opacity = String(Math.max(0.15, 1 - toastDx / Math.max(cartToast.offsetWidth, 200)));
+    });
+
+    const finishToastSwipe = (e: PointerEvent) => {
+        if (toastPointerId !== e.pointerId) return;
+        toastPointerId = null;
+        if (!toastSwiping) return;
+        toastSwiping = false;
+        cartToast.classList.remove('swiping');
+
+        if (e.type === 'pointerup' && toastDx >= 60) {
+            if (cartToastTimeout) {
+                clearTimeout(cartToastTimeout);
+                cartToastTimeout = null;
+            }
+            cartToast.style.transform = 'translateX(115%)';
+            cartToast.style.opacity = '0';
+            setTimeout(hideCartToast, 190);
+        } else {
+            cartToast.style.transform = '';
+            cartToast.style.opacity = '';
+        }
+    };
+
+    cartToast.addEventListener('pointerup', finishToastSwipe);
+    cartToast.addEventListener('pointercancel', finishToastSwipe);
+}
+
+function removeItemWithUndo(id: number): void {
+    const removedIndex = cart.findIndex(i => i.id === id);
+    if (removedIndex === -1) return;
+
+    const removedItem: CartItem = { ...cart[removedIndex] };
+    const itemLabel = removedItem.description && removedItem.description.trim()
+        ? removedItem.description.trim()
+        : `Art. ${cart.length - removedIndex}`;
+
+    cart.splice(removedIndex, 1);
+    lastPrice = cart.length > 0 ? cart[0].price : 0;
+    saveAndRender();
+
+    showCartUndoToast(itemLabel, () => {
+        if (cart.some(i => i.id === removedItem.id)) return;
+        const insertIndex = Math.min(removedIndex, cart.length);
+        cart.splice(insertIndex, 0, removedItem);
+        lastPrice = cart.length > 0 ? cart[0].price : 0;
+        triggerHaptic('light');
         saveAndRender();
     });
-};
+}
 
 openList.addEventListener('click', (e) => {
     e.preventDefault();
@@ -760,6 +1023,7 @@ openList.addEventListener('click', (e) => {
 
 closeList.addEventListener('click', (e) => {
     e.preventDefault();
+    hideCartToast();
     listView.classList.remove('active');
 });
 
@@ -790,6 +1054,7 @@ if (clearBtn) {
         if (cart.length === 0) return;
         triggerHaptic('light');
         showInAppConfirm('Svuota carrello', 'Sei sicuro di voler svuotare interamente il carrello?', 'Svuota', () => {
+            hideCartToast();
             cart = [];
             lastPrice = 0;
             saveAndRender();
@@ -849,7 +1114,10 @@ initCapacitorNative({
     isEditModalOpen: () => editModal.classList.contains('active'),
     closeEditModal,
     isListViewOpen: () => listView.classList.contains('active'),
-    closeListView: () => listView.classList.remove('active'),
+    closeListView: () => {
+        hideCartToast();
+        listView.classList.remove('active');
+    },
     blurActiveInput: () => {
         const activeEl = document.activeElement;
         if (activeEl instanceof HTMLElement && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {

@@ -127,6 +127,9 @@
             <button class="close-btn" id="closeList">Chiudi</button>
         </div>
         <div class="items-container" id="itemsContainer"></div>
+        <div class="cart-toast-anchor">
+            <div class="cart-toast" id="cartToast" role="status" aria-live="polite"></div>
+        </div>
         <div class="list-footer">
             <div style="font-size: 1.3rem; font-weight: bold; color: #4cd964;" id="listTotal">Tot: 0,00 €</div>
             <button class="clear-btn" id="clearBtn">Svuota</button>
@@ -153,7 +156,10 @@
             </div>
             <div class="edit-field">
                 <label id="editPriceLabel" for="editPriceInput">Prezzo</label>
-                <input id="editPriceInput" type="text" inputmode="decimal" maxlength="9" autocomplete="off">
+                <div class="edit-price-container">
+                    <span class="edit-price-currency" aria-hidden="true">€</span>
+                    <input class="edit-price-input" id="editPriceInput" type="text" inputmode="decimal" maxlength="9" autocomplete="off">
+                </div>
                 <span class="edit-hint">Fino a 4 cifre intere e 2 decimali.</span>
             </div>
             <p class="edit-error" id="editError" role="alert"></p>
