@@ -1,0 +1,251 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il codice del repository
+        uses: actions/checkout@v4
+
+      - name: Configura Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configura Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Installa dipendenze
+        run: npm install
+
+      - name: Compila e offusca con Vite
+        run: npm run build
+
+      - name: Genera progetto Android e attiva schermo intero immersivo
+        run: |
+          npx cap add android
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          PKG_LINE=$(grep "^package " "$MAIN_ACT")
+          cat << EOF > "$MAIN_ACT"
+          $PKG_LINE
+
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+
+          public class MainActivity extends BridgeActivity {
+              private int lastTopInsetDp = 0;
+              private int lastBottomInsetDp = 0;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode =
+                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+                  hideSystemBars();
+                  setupCutoutInsetBridge();
+                  registerNativeFileSaver();
+              }
+
+              private void registerNativeFileSaver() {
+                  if (getBridge() == null) return;
+                  WebView webView = getBridge().getWebView();
+                  if (webView == null) return;
+                  webView.addJavascriptInterface(new AndroidFileSaverBridge(), "AndroidFileSaver");
+              }
+
+              private class AndroidFileSaverBridge {
+                  @JavascriptInterface
+                  public boolean saveFile(String fileName, String base64Data, String mimeType) {
+                      try {
+                          byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              ContentValues values = new ContentValues();
+                              values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                              values.put(
+                                  MediaStore.MediaColumns.MIME_TYPE,
+                                  mimeType != null && !mimeType.isEmpty() ? mimeType : "application/octet-stream"
+                              );
+                              values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                              ContentResolver resolver = getContentResolver();
+                              Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                              if (uri == null) return false;
+                              try (OutputStream out = resolver.openOutputStream(uri)) {
+                                  if (out == null) return false;
+                                  out.write(bytes);
+                                  out.flush();
+                              }
+                              return true;
+                          } else {
+                              File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                              if (!dir.exists()) dir.mkdirs();
+                              File outFile = new File(dir, fileName);
+                              try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                                  fos.write(bytes);
+                                  fos.flush();
+                              }
+                              return true;
+                          }
+                      } catch (Exception e) {
+                          return false;
+                      }
+                  }
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      hideSystemBars();
+                      pushInsetsToWebView();
+                  }
+              }
+
+              private void setupCutoutInsetBridge() {
+                  ViewCompat.setOnApplyWindowInsetsListener(
+                      getWindow().getDecorView(),
+                      (view, insets) -> {
+                          Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+                          float density = getResources().getDisplayMetrics().density;
+                          lastTopInsetDp = Math.round(cutout.top / density);
+                          lastBottomInsetDp = Math.round(cutout.bottom / density);
+                          pushInsetsToWebView();
+                          return insets;
+                      }
+                  );
+                  ViewCompat.requestApplyInsets(getWindow().getDecorView());
+              }
+
+              private void pushInsetsToWebView() {
+                  if (getBridge() == null) return;
+                  WebView webView = getBridge().getWebView();
+                  if (webView == null) return;
+                  final String js =
+                      "document.documentElement.style.setProperty('--android-safe-top','" + lastTopInsetDp + "px');" +
+                      "document.documentElement.style.setProperty('--android-safe-bottom','" + lastBottomInsetDp + "px');";
+                  webView.post(() -> webView.evaluateJavascript(js, null));
+                  webView.postDelayed(() -> webView.evaluateJavascript(js, null), 600);
+              }
+
+              private void hideSystemBars() {
+                  WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                  if (controller != null) {
+                      controller.hide(WindowInsetsCompat.Type.systemBars());
+                      controller.setSystemBarsBehavior(
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      );
+                  }
+              }
+          }
+          EOF
+          npx cap sync android
+
+      - name: Genera icone Android da public/icon-512.png
+        run: |
+          ICON_SRC=""
+          if [ -f "public/icon-512.png" ]; then
+            ICON_SRC="public/icon-512.png"
+          elif [ -f "public/icon.png" ]; then
+            ICON_SRC="public/icon.png"
+          elif [ -f "public/icon-192.png" ]; then
+            ICON_SRC="public/icon-192.png"
+          fi
+
+          if [ -n "$ICON_SRC" ]; then
+            echo "Generazione icone Android da $ICON_SRC..."
+            pip install pillow
+            python3 - << EOF
+          from PIL import Image
+          import os
+
+          src = Image.open("$ICON_SRC").convert("RGBA")
+          res_dir = "android/app/src/main/res"
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          for folder, (legacy_size, fg_size) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              legacy = src.resize((legacy_size, legacy_size), Image.LANCZOS)
+              legacy.save(os.path.join(out_dir, "ic_launcher.png"))
+              legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              fg_canvas = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
+              inner_size = int(fg_size * 0.68)
+              inner = src.resize((inner_size, inner_size), Image.LANCZOS)
+              offset = (fg_size - inner_size) // 2
+              fg_canvas.paste(inner, (offset, offset), inner)
+              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+          EOF
+          else
+            echo "Nessuna icona trovata in public/: uso icona predefinita."
+          fi
+
+      - name: Compila APK Android (Debug)
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > android/app/debug.keystore
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file('debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.debug
+                  }
+              }
+          }
+          EOF
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Carica APK scaricabile
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrestoSpesa-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
