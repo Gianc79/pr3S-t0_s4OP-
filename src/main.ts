@@ -1,4 +1,12 @@
-import { initCapacitorNative } from './capacitor-native';
+import {
+    initCapacitorNative,
+    isNativeApp,
+    exitNativeApp,
+    triggerHaptic,
+    isNativeSpeechAvailable,
+    recognizeNativeSpeech,
+    stopNativeSpeech,
+} from './capacitor-native';
 
 interface CartItem {
     id: number;
@@ -73,6 +81,11 @@ const editMicBtn = document.getElementById('editMicBtn') as HTMLButtonElement | 
 const editPriceInput = document.getElementById('editPriceInput') as HTMLInputElement;
 const editError = document.getElementById('editError') as HTMLElement;
 const cancelEditBtn = document.getElementById('cancelEditBtn') as HTMLButtonElement;
+const exitBtn = document.getElementById('exitBtn') as HTMLButtonElement | null;
+const backspaceBtn = document.getElementById('backspaceBtn') as HTMLButtonElement | null;
+const clearBtn = document.getElementById('clearBtn') as HTMLButtonElement | null;
+const descriptionContainer = document.querySelector('.description-container') as HTMLElement | null;
+const editDescContainer = document.querySelector('.edit-desc-container') as HTMLElement | null;
 
 // In-app confirm elements
 const confirmModal = document.getElementById('confirmModal') as HTMLElement;
@@ -117,11 +130,19 @@ function stopQtyHold(): void {
 
 function startQtyHold(delta: number): void {
     stopQtyHold();
+    const prevQty = currentQty;
     currentQty = clampQuantity(currentQty, delta);
+    if (currentQty !== prevQty) {
+        triggerHaptic('light');
+    }
     qtyDisplay.innerText = String(currentQty);
     qtyHoldTimer = setTimeout(() => {
         qtyHoldInterval = setInterval(() => {
+            const before = currentQty;
             currentQty = clampQuantity(currentQty, delta);
+            if (currentQty !== before) {
+                triggerHaptic('light');
+            }
             qtyDisplay.innerText = String(currentQty);
         }, 75);
     }, 350);
@@ -144,12 +165,30 @@ qtyDown.addEventListener('pointerdown', (e) => {
 qtyUp.addEventListener('contextmenu', e => e.preventDefault());
 qtyDown.addEventListener('contextmenu', e => e.preventDefault());
 
-// Riconoscimento vocale
+// Riconoscimento vocale (nativo Android su APK, Web Speech API su browser)
 let isListening = false;
 let recognition: SpeechRecognitionLike | null = null;
 let isListeningEdit = false;
 let recognitionEdit: SpeechRecognitionLike | null = null;
+let useNativeSpeech = false;
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function setVoiceControlsVisible(visible: boolean): void {
+    descriptionContainer?.classList.toggle('no-voice', !visible);
+    editDescContainer?.classList.toggle('no-voice', !visible);
+}
+
+async function initVoiceAvailability(): Promise<void> {
+    if (isNativeApp()) {
+        useNativeSpeech = await isNativeSpeechAvailable();
+        setVoiceControlsVisible(useNativeSpeech || Boolean(SpeechRec));
+    } else {
+        useNativeSpeech = false;
+        setVoiceControlsVisible(Boolean(SpeechRec));
+    }
+}
+
+void initVoiceAvailability();
 
 function cleanTranscript(raw: string): string {
     if (!raw) return '';
@@ -162,9 +201,31 @@ function cleanTranscript(raw: string): string {
 
 // Tasto vocale nella schermata principale
 if (micBtn) {
-    micBtn.addEventListener('click', () => {
+    micBtn.addEventListener('click', async () => {
+        triggerHaptic('light');
+
+        if (useNativeSpeech) {
+            if (isListening) {
+                await stopNativeSpeech();
+                stopListeningUI();
+                return;
+            }
+            isListening = true;
+            micBtn.classList.add('listening');
+            descriptionInput.placeholder = 'Parla ora...';
+            const res = await recognizeNativeSpeech();
+            stopListeningUI();
+            if (res.transcript) {
+                descriptionInput.value = cleanTranscript(res.transcript);
+            } else if (res.error) {
+                showToast(res.error);
+            }
+            return;
+        }
+
         if (!SpeechRec) {
-            showToast('Riconoscimento vocale non supportato dal browser');
+            setVoiceControlsVisible(false);
+            showToast('Riconoscimento vocale non supportato');
             return;
         }
 
@@ -223,9 +284,32 @@ function stopListeningUI(): void {
 
 // Tasto vocale nella finestra Modifica Articolo
 if (editMicBtn) {
-    editMicBtn.addEventListener('click', () => {
+    editMicBtn.addEventListener('click', async () => {
+        triggerHaptic('light');
+
+        if (useNativeSpeech) {
+            if (isListeningEdit) {
+                await stopNativeSpeech();
+                stopListeningEditUI();
+                return;
+            }
+            isListeningEdit = true;
+            editMicBtn.classList.add('listening');
+            editDescriptionInput.placeholder = 'Parla ora...';
+            const res = await recognizeNativeSpeech();
+            stopListeningEditUI();
+            if (res.transcript) {
+                editDescriptionInput.value = cleanTranscript(res.transcript);
+                editingDefaultLabel = null;
+            } else if (res.error) {
+                showToast(res.error);
+            }
+            return;
+        }
+
         if (!SpeechRec) {
-            showToast('Riconoscimento vocale non supportato dal browser');
+            setVoiceControlsVisible(false);
+            showToast('Riconoscimento vocale non supportato');
             return;
         }
 
@@ -285,29 +369,35 @@ function stopListeningEditUI(): void {
 
 updateUI();
 
-document.querySelectorAll('.key-btn').forEach(btn => {
+function deleteOneChar(): void {
+    if (currentInput !== "0,00") {
+        currentInput = currentInput.slice(0, -1);
+        if (!currentInput || currentInput === "0") {
+            currentInput = "0,00";
+        }
+        formatDisplayInput();
+    }
+}
+
+// Tastierino numerico (cifre e virgola con gestione smart di 0,00 e zeri iniziali)
+document.querySelectorAll('.key-btn:not([data-key="back"])').forEach(btn => {
     btn.addEventListener('click', () => {
         descriptionInput.blur();
         const key = btn.getAttribute('data-key');
         if (!key) return;
+        triggerHaptic('light');
 
-        if (key === 'back') {
-            if (currentInput !== "0,00") {
-                const lastDigitIndex = currentInput.search(/\d(?=\D*$)/);
-                if (lastDigitIndex !== -1) {
-                    currentInput = currentInput.slice(0, lastDigitIndex) + currentInput.slice(lastDigitIndex + 1);
-                }
-                if (!/\d/.test(currentInput)) {
-                    currentInput = "0,00";
-                }
-            }
-        } else if (key === ',') {
-            if (!currentInput.includes(',')) {
+        if (key === ',') {
+            if (currentInput === "0,00") {
+                currentInput = "0,";
+            } else if (!currentInput.includes(',')) {
                 currentInput += ',';
             }
         } else {
             if (currentInput === "0,00") {
                 currentInput = key;
+            } else if (currentInput === "0") {
+                currentInput = key === '0' ? "0" : key;
             } else if (currentInput.includes(',')) {
                 const decimalPart = currentInput.split(',')[1];
                 if (decimalPart.length < 2) {
@@ -323,6 +413,62 @@ document.querySelectorAll('.key-btn').forEach(btn => {
         formatDisplayInput();
     });
 });
+
+// Tasto Backspace (⌫): tap breve cancella 1 cifra, pressione prolungata azzera a 0,00
+if (backspaceBtn) {
+    let backspaceHoldTimer: ReturnType<typeof setTimeout> | null = null;
+    let backspaceLongPressed = false;
+    let backspacePointerActive = false;
+
+    const clearBackspaceTimer = () => {
+        if (backspaceHoldTimer) {
+            clearTimeout(backspaceHoldTimer);
+            backspaceHoldTimer = null;
+        }
+    };
+
+    backspaceBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        descriptionInput.blur();
+        backspacePointerActive = true;
+        backspaceLongPressed = false;
+        clearBackspaceTimer();
+        backspaceHoldTimer = setTimeout(() => {
+            backspaceLongPressed = true;
+            if (currentInput !== "0,00") {
+                currentInput = "0,00";
+                formatDisplayInput();
+                triggerHaptic('medium');
+            }
+        }, 450);
+    });
+
+    backspaceBtn.addEventListener('pointerup', () => {
+        clearBackspaceTimer();
+        if (backspacePointerActive && !backspaceLongPressed) {
+            triggerHaptic('light');
+            deleteOneChar();
+        }
+        backspacePointerActive = false;
+    });
+
+    ['pointerleave', 'pointercancel'].forEach(evt => {
+        backspaceBtn.addEventListener(evt, () => {
+            clearBackspaceTimer();
+            backspacePointerActive = false;
+        });
+    });
+
+    backspaceBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerHaptic('light');
+            deleteOneChar();
+        }
+    });
+
+    backspaceBtn.addEventListener('contextmenu', e => e.preventDefault());
+}
 
 function formatNumberWithThousands(numStr: string): string {
     if (numStr === "0,00") return "0,00";
@@ -346,6 +492,7 @@ addBtn.addEventListener('click', () => {
     const cleanStr = currentInput.replace(/\./g, '').replace(',', '.');
     const numericVal = parseFloat(cleanStr);
     if (isNaN(numericVal) || numericVal <= 0) {
+        triggerHaptic('medium');
         showToast("Inserisci un prezzo valido");
         return;
     }
@@ -354,6 +501,7 @@ addBtn.addEventListener('click', () => {
     const addedItem: CartItem = { id: Date.now(), price: numericVal, quantity: currentQty, description };
     cart.unshift(addedItem);
     lastPrice = numericVal;
+    triggerHaptic('success');
     saveAndRender();
     showToast(`Aggiunto: ${formatCurrency(numericVal)} (x${currentQty})`, () => {
         const addedIndex = cart.findIndex(item => item.id === addedItem.id);
@@ -387,6 +535,12 @@ function updateUI(): void {
     lastPriceDisplay.innerText = formattedLast;
     listTotal.innerText = "Tot: " + formattedTotal;
     itemCount.innerText = String(totalItemsCount);
+
+    if (clearBtn) {
+        const isEmpty = cart.length === 0;
+        clearBtn.disabled = isEmpty;
+        clearBtn.setAttribute('aria-disabled', String(isEmpty));
+    }
 
     itemsContainer.innerHTML = cart.length === 0 ? '<p style="text-align:center; color:#777; margin-top:30px;">Carrello vuoto</p>' : '';
 
@@ -436,8 +590,12 @@ function updateUI(): void {
 window.changeQty = function(id: number, delta: number): void {
     const item = cart.find(i => i.id === id);
     if (item) {
-        item.quantity = clampQuantity(item.quantity, delta);
-        saveAndRender();
+        const nextQty = clampQuantity(item.quantity, delta);
+        if (nextQty !== item.quantity) {
+            triggerHaptic('light');
+            item.quantity = nextQty;
+            saveAndRender();
+        }
     }
 };
 
@@ -482,6 +640,9 @@ window.editItem = function(id: number): void {
 };
 
 function closeEditModal(): void {
+    if (isListeningEdit && useNativeSpeech) {
+        void stopNativeSpeech();
+    }
     if (recognitionEdit) {
         try { recognitionEdit.stop(); } catch (_e) {}
     }
@@ -602,10 +763,32 @@ closeList.addEventListener('click', (e) => {
     listView.classList.remove('active');
 });
 
-const clearBtn = document.getElementById('clearBtn');
+if (exitBtn) {
+    exitBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        triggerHaptic('light');
+        showInAppConfirm(
+            'Esci da PrestoSpesa',
+            "Vuoi chiudere l'applicazione? Il carrello rimarrà salvato.",
+            'Esci',
+            () => {
+                void (async () => {
+                    const exited = await exitNativeApp();
+                    if (!exited) {
+                        window.close();
+                        showToast('Puoi chiudere questa scheda del browser', null, 2500);
+                    }
+                })();
+            }
+        );
+    });
+}
+
 if (clearBtn) {
     clearBtn.addEventListener('click', (e) => {
         e.preventDefault();
+        if (cart.length === 0) return;
+        triggerHaptic('light');
         showInAppConfirm('Svuota carrello', 'Sei sicuro di voler svuotare interamente il carrello?', 'Svuota', () => {
             cart = [];
             lastPrice = 0;
@@ -677,3 +860,27 @@ initCapacitorNative({
     },
     showToast,
 });
+
+// Schermata di avvio (Splash Screen): visibile 800 ms, poi fade-out fluido e rimozione dal DOM
+function initSplashScreen(): void {
+    const splash = document.getElementById('splashScreen');
+    if (!splash) return;
+
+    const SPLASH_DURATION_MS = 800;
+    const FADE_OUT_MS = 280;
+
+    setTimeout(() => {
+        splash.classList.add('fade-out');
+        let removed = false;
+        const removeSplash = () => {
+            if (removed) return;
+            removed = true;
+            splash.remove();
+        };
+        splash.addEventListener('transitionend', removeSplash, { once: true });
+        setTimeout(removeSplash, FADE_OUT_MS + 60);
+    }, SPLASH_DURATION_MS);
+}
+
+initSplashScreen();
+

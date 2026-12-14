@@ -1,28 +1,28 @@
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; -webkit-tap-highlight-color: transparent; }
-html, body { width: 100%; height: 100%; background: #000; color: #fff; overflow: hidden; position: fixed; top: 0; left: 0; display: flex; flex-direction: column; }
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; height: 100%; background: #111111; color: #fff; overflow: hidden; position: fixed; top: 0; left: 0; display: flex; flex-direction: column; }
 
 /* Fascia superiore fissa */
-header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px)) calc(15px + env(safe-area-inset-right, 0px)) 9px calc(15px + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; align-items: center; gap: 7px; border-bottom: 1px solid #333; z-index: 100; flex-shrink: 0; width: 100%; }
-.header-title-row { width: 100%; display: flex; justify-content: center; }
+header { background: #1f1f1f; padding: calc(7px + max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px))) calc(15px + env(safe-area-inset-right, 0px)) 9px calc(15px + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; align-items: center; gap: 7px; border-bottom: 1px solid #333; z-index: 100; flex-shrink: 0; width: 100%; }
+.header-title-row { width: 100%; max-width: 340px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .header-stats-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .last-price { font-size: 0.85rem; color: #aaa; display: flex; flex-direction: column; flex-shrink: 0; }
-.last-price span { font-size: 1.1rem; font-weight: bold; color: #4cd964; }
-.total { font-size: 1.6rem; font-weight: bold; color: #fff; text-align: center; flex: 1; min-width: 0; }
+.last-price span { font-size: 1.1rem; font-weight: bold; color: #4cd964; font-variant-numeric: tabular-nums; }
+.total { font-size: 1.6rem; font-weight: bold; color: #fff; text-align: center; flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
 
 /* Pulsante lista con icona del carrello */
 .list-btn { background: #333; color: #fff; border: none; padding: 7px 12px; border-radius: 20px; font-size: 0.9rem; cursor: pointer; display: flex; align-items: center; gap: 6px; z-index: 100; flex-shrink: 0; }
 .list-btn svg { width: 19px; height: 19px; }
 .list-btn span { background: #4cd964; color: #000; border-radius: 50%; padding: 2px 6px; font-size: 0.75rem; font-weight: bold; pointer-events: none; }
 
-.container { flex: 1; position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; background: #111; padding: 10px calc(15px + env(safe-area-inset-right, 0px)) calc(15px + env(safe-area-inset-bottom, 0px)) calc(15px + env(safe-area-inset-left, 0px)); }
+.container { flex: 1; position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px; background: #111; padding: 12px calc(15px + env(safe-area-inset-right, 0px)) calc(15px + max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px))) calc(15px + env(safe-area-inset-left, 0px)); }
 
-/* Blocco centrale: quota 86px con margin-top: 76px e gap: 16px per interlinea uniformi a 16px */
-.main-block { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 16px; margin-top: 76px; }
+/* Blocco centrale in flusso flex (senza posizionamenti rigidi) */
+.main-block { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 14px; flex-shrink: 0; }
 
 /* Logo nella prima riga della fascia superiore */
 .app-title {
-    width: 100%;
-    max-width: 340px;
+    flex: 1;
+    min-width: 0;
     height: 38px;
     display: flex;
     align-items: center;
@@ -32,41 +32,59 @@ header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px))
     border: 2px solid #ffcc00;
     border-radius: 10px;
     box-shadow: 0 3px 8px rgba(0,0,0,0.3);
-    flex-shrink: 0;
 }
 .app-title-name { color: #ffcc00; font-size: 1.25rem; font-weight: 800; letter-spacing: 0.3px; }
-.app-title-version { color: #4cd964; font-size: 0.75rem; font-weight: bold; background: #303030; padding: 3px 7px; border-radius: 6px; }
+.app-title-version { color: #4cd964; font-size: 0.75rem; font-weight: bold; background: #303030; padding: 3px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+
+/* Pulsante di uscita dall'app nell'header */
+.exit-btn {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: rgba(255, 59, 48, 0.14);
+    border: 1.5px solid rgba(255, 59, 48, 0.55);
+    color: #ff5e57;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.25);
+    transition: background-color 0.15s, color 0.15s, transform 0.1s;
+}
+.exit-btn svg { width: 19px; height: 19px; }
+.exit-btn:active { background: #ff3b30; color: #fff; transform: scale(0.94); }
 
 /* Contenitore per casella descrizione e tasto microfono vocale */
 .description-container {
-    position: absolute;
-    top: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: calc(100% - 30px);
+    position: relative;
+    width: 100%;
     max-width: 340px;
-    height: 60px;
+    height: 58px;
     z-index: 10;
     display: flex;
     align-items: center;
+    flex-shrink: 0;
 }
 
 .description-input {
     width: 100%;
     height: 100%;
     padding: 8px 50px 8px 12px;
-    border: 4px solid #ffcc00;
-    border-radius: 14px;
+    border: 3px solid #ffcc00;
+    border-radius: 12px;
     background: #fff;
     color: #000;
     box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-    font-size: clamp(1.2rem, 5vw, 1.7rem);
+    font-size: clamp(1.15rem, 4.8vw, 1.55rem);
     font-weight: bold;
     text-align: center;
     outline: none;
 }
 .description-input:focus { border-color: #ffcc00; }
-.description-input::placeholder { color: #777; font-size: clamp(0.95rem, 3.7vw, 1.12rem); font-weight: normal; opacity: 1; }
+.description-input::placeholder { color: #777; font-size: clamp(0.92rem, 3.6vw, 1.08rem); font-weight: normal; opacity: 1; }
+.description-container.no-voice .description-input { padding: 8px 12px; }
+.description-container.no-voice .mic-btn { display: none; }
 
 /* Tasto microfono vocale schermata principale */
 .mic-btn {
@@ -104,28 +122,28 @@ header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px))
 .price-qty-row { width: 100%; display: grid; grid-template-columns: 3fr 1fr 1fr; gap: 6px; height: 60px; }
 
 /* Display Prezzo */
-.price-display-box { min-width: 0; background: #fff; color: #000; border: 4px solid #ffcc00; border-radius: 14px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; font-size: clamp(1.3rem, 6vw, 2rem); font-weight: bold; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+.price-display-box { min-width: 0; background: #fff; color: #000; border: 3px solid #ffcc00; border-radius: 12px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; font-size: clamp(1.3rem, 6vw, 2rem); font-weight: bold; font-variant-numeric: tabular-nums; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 .price-display-box .currency { font-weight: normal; color: #333; }
-.price-display-box .value { letter-spacing: 1px; }
+.price-display-box .value { letter-spacing: 0.5px; }
 
-/* Casella Quantità (v. 1.23: font-size uniformato al Prezzo: clamp(1.3rem, 6vw, 2rem)) */
-.qty-input-box { min-width: 0; background: #fff; color: #000; border: 3px solid #ffcc00; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: clamp(1.3rem, 6vw, 2rem); font-weight: bold; }
+/* Casella Quantità (bordi e font uniformati al Prezzo) */
+.qty-input-box { min-width: 0; background: #fff; color: #000; border: 3px solid #ffcc00; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: clamp(1.3rem, 6vw, 2rem); font-weight: bold; font-variant-numeric: tabular-nums; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 
 /* Frecce quantità con supporto scorrimento veloce continuo */
-.qty-arrows-box { min-width: 0; background: #fff; border-radius: 10px; display: flex; flex-direction: column; border: 2px solid #ccc; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.qty-arrows-box { min-width: 0; background: #fff; border-radius: 12px; display: flex; flex-direction: column; border: 3px solid #ffcc00; overflow: hidden; user-select: none; -webkit-user-select: none; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 .arrow-btn { flex: 1; min-height: 0; background: #f0f0f0; border: none; font-size: 1rem; color: #000; cursor: pointer; display: flex; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .arrow-btn:active { background: #ddd; }
-.arrow-btn:first-child { border-bottom: 1px solid #ccc; }
+.arrow-btn:first-child { border-bottom: 1px solid #d0d0d0; }
 
 /* Tasto AGGIUNGI */
 .add-btn { width: 100%; background: #2ecc71; color: #000; font-weight: bold; border: none; padding: 12px; border-radius: 12px; font-size: 1.4rem; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.3); text-align: center; }
 .add-btn:active { transform: scale(0.98); background: #27ae60; }
 
-/* Tastierino Numerico Fisso: riga 4 con ',' e 'C' invertiti */
+/* Tastierino Numerico Fisso: riga 4 con ',' e '⌫' */
 .keypad { width: 100%; max-width: 340px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; padding-bottom: 5px; }
-.key-btn { background: #2a2f3a; color: #fff; border: none; border-radius: 14px; padding: 12px 0; font-size: 1.5rem; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+.key-btn { background: #2a2f3a; color: #fff; border: none; border-radius: 14px; padding: 12px 0; font-size: 1.5rem; font-weight: bold; font-variant-numeric: tabular-nums; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.2); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .key-btn:active { background: #3b4456; transform: scale(0.96); }
-.key-btn.backspace { background: #363b46; font-size: 1.3rem; }
+.key-btn.backspace { background: #363b46; font-size: 1.45rem; }
 
 /* Toast centrato nello spazio tra AGGIUNGI e il tastierino */
 .toast {
@@ -157,52 +175,58 @@ header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px))
 /* Lista a scomparsa e gestione carrello */
 .list-view { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #121212; z-index: 400; display: flex; flex-direction: column; transform: translateY(100%); transition: transform 0.3s ease; }
 .list-view.active { transform: translateY(0); }
-.list-header { padding: calc(18px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) 18px calc(20px + env(safe-area-inset-left, 0px)); background: #1f1f1f; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2a2a2a; }
+.list-header { padding: calc(18px + max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px))) calc(20px + env(safe-area-inset-right, 0px)) 18px calc(20px + env(safe-area-inset-left, 0px)); background: #1f1f1f; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2a2a2a; }
 .list-header h2 { font-size: 1.25rem; font-weight: 700; color: #ffcc00; display: flex; align-items: center; gap: 8px; }
 .list-header h2 svg { width: 22px; height: 22px; flex-shrink: 0; }
 
-.close-btn { background: none; border: none; color: #4cd964; font-size: 1rem; font-weight: bold; cursor: pointer; padding: 4px 8px; }
+.close-btn { background: none; border: none; color: #4cd964; font-size: 1rem; font-weight: bold; cursor: pointer; padding: 6px 10px; }
 .items-container { flex: 1; overflow-y: auto; padding: 15px calc(15px + env(safe-area-inset-right, 0px)) 15px calc(15px + env(safe-area-inset-left, 0px)); }
 
-.item-row { display: flex; flex-direction: column; background: #1f1f1f; padding: 12px 14px; border-radius: 10px; margin-bottom: 10px; gap: 9px; border: 1px solid #282828; }
+.item-row { display: flex; flex-direction: column; background: #1f1f1f; padding: 12px 14px; border-radius: 12px; margin-bottom: 10px; gap: 10px; border: 1px solid #282828; }
 .item-top-row { width: 100%; display: flex; align-items: center; }
 .item-name { font-size: 1.12rem; font-weight: bold; color: #fff; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0.2px; }
-.item-bottom-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.item-bottom-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; row-gap: 8px; }
 
-.item-price-line { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.item-price-line span { font-size: 0.84rem; color: #bbb; white-space: nowrap; }
-.edit-price-btn { flex-shrink: 0; width: 24px; height: 24px; border: 1px solid #555; border-radius: 5px; background: #2d2d2d; color: #ffcc00; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.edit-price-btn svg { width: 13px; height: 13px; }
+.item-price-line { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.item-price-line span { font-size: 0.84rem; color: #bbb; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.edit-price-btn { flex-shrink: 0; width: 34px; height: 34px; border: 1px solid #555; border-radius: 8px; background: #2d2d2d; color: #ffcc00; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+.edit-price-btn:active { background: #3d3d3d; transform: scale(0.95); }
+.edit-price-btn svg { width: 16px; height: 16px; }
 
-.qty-controls { justify-self: center; display: flex; align-items: center; justify-content: center; gap: 6px; background: #2a2a2a; padding: 3px 6px; border-radius: 6px; }
-.qty-btn { background: #333; color: #fff; border: none; width: 26px; height: 26px; border-radius: 4px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; line-height: 1; }
+.qty-controls { justify-self: center; display: flex; align-items: center; justify-content: center; gap: 5px; background: #2a2a2a; padding: 3px 5px; border-radius: 8px; }
+.qty-btn { background: #363636; color: #fff; border: none; width: 34px; height: 34px; border-radius: 7px; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; line-height: 1; touch-action: manipulation; }
 .qty-btn:active { background: #4cd964; color: #000; }
-.qty-val { font-weight: bold; min-width: 20px; text-align: center; color: #fff; font-size: 1rem; }
+.qty-val { font-weight: bold; min-width: 22px; text-align: center; color: #fff; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 
 .item-subtotal-actions { justify-self: end; display: flex; align-items: center; gap: 8px; }
-.item-subtotal { font-weight: 800; color: #4cd964; white-space: nowrap; font-size: 1.12rem; }
+.item-subtotal { font-weight: 800; color: #4cd964; white-space: nowrap; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 
-.item-del-btn { background: rgba(255, 59, 48, 0.14); color: #ff453a; border: 1px solid rgba(255, 59, 48, 0.45); width: 26px; height: 26px; min-width: 26px; padding: 0; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.item-del-btn:active { background: #ff3b30; color: #fff; }
-.item-del-btn svg { width: 14px; height: 14px; }
+.item-del-btn { background: rgba(255, 59, 48, 0.14); color: #ff453a; border: 1px solid rgba(255, 59, 48, 0.45); width: 34px; height: 34px; min-width: 34px; padding: 0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; touch-action: manipulation; }
+.item-del-btn:active { background: #ff3b30; color: #fff; transform: scale(0.95); }
+.item-del-btn svg { width: 16px; height: 16px; }
 
 @media (max-width: 360px) {
     .items-container { padding: 10px calc(10px + env(safe-area-inset-right, 0px)) 10px calc(10px + env(safe-area-inset-left, 0px)); }
-    .item-row { padding: 10px 11px; gap: 7px; }
+    .item-row { padding: 10px 11px; gap: 8px; }
     .item-name { font-size: 1.02rem; }
-    .item-price-line span { font-size: 0.8rem; }
-    .edit-price-btn { width: 22px; height: 22px; }
+    .item-price-line { gap: 5px; }
+    .item-price-line span { font-size: 0.78rem; }
+    .edit-price-btn { width: 30px; height: 30px; }
+    .edit-price-btn svg { width: 15px; height: 15px; }
     .qty-controls { gap: 3px; padding: 2px 4px; }
-    .qty-btn { width: 24px; height: 24px; font-size: 1rem; }
-    .qty-val { min-width: 16px; font-size: 0.95rem; }
-    .item-subtotal { font-size: 1.02rem; }
-    .item-del-btn { width: 24px; height: 24px; min-width: 24px; }
-    .item-del-btn svg { width: 13px; height: 13px; }
+    .qty-btn { width: 30px; height: 30px; font-size: 1.15rem; }
+    .qty-val { min-width: 18px; font-size: 0.96rem; }
+    .item-subtotal-actions { gap: 6px; }
+    .item-subtotal { font-size: 1rem; }
+    .item-del-btn { width: 30px; height: 30px; min-width: 30px; }
+    .item-del-btn svg { width: 15px; height: 15px; }
 }
 
-.list-footer { padding: 18px calc(20px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px)); background: #1f1f1f; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #2a2a2a; }
-.clear-btn { background: #333; color: #ff3b30; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 1rem; font-weight: bold; }
-.clear-btn:active { background: #444; }
+.list-footer { padding: 18px calc(20px + env(safe-area-inset-right, 0px)) calc(18px + max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px))) calc(20px + env(safe-area-inset-left, 0px)); background: #1f1f1f; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #2a2a2a; }
+#listTotal { font-variant-numeric: tabular-nums; }
+.clear-btn { background: #333; color: #ff3b30; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 1rem; font-weight: bold; transition: opacity 0.15s, background-color 0.15s; }
+.clear-btn:active:not(:disabled) { background: #444; }
+.clear-btn:disabled { opacity: 0.38; color: #888; cursor: not-allowed; }
 
 /* Finestra per modificare descrizione e prezzo dell'articolo */
 .edit-modal-backdrop { position: fixed; inset: 0; z-index: 500; display: none; align-items: flex-start; justify-content: center; padding: max(16px, env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); background: rgba(0,0,0,0.78); }
@@ -236,6 +260,9 @@ header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px))
 }
 .edit-desc-input:focus { border-color: #4cd964; box-shadow: 0 0 0 2px rgba(76,217,100,0.18); }
 .edit-desc-input::placeholder { color: #777; font-size: 0.95rem; font-weight: normal; }
+
+.edit-desc-container.no-voice .edit-desc-input { padding: 11px 12px !important; }
+.edit-desc-container.no-voice .edit-mic-btn { display: none; }
 
 .edit-mic-btn {
     position: absolute;
@@ -281,3 +308,58 @@ header { background: #1f1f1f; padding: calc(7px + env(safe-area-inset-top, 0px))
 .confirm-modal-btn.cancel { background: #3a3a3a; color: #fff; }
 .confirm-modal-btn.confirm-danger { background: #ff3b30; color: #fff; }
 .confirm-modal-btn:active { transform: scale(0.97); }
+
+/* Schermata di avvio (Splash Screen) */
+.splash-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #111111;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+    opacity: 1;
+    transition: opacity 280ms ease-out;
+}
+.splash-screen.fade-out {
+    opacity: 0;
+    pointer-events: none;
+}
+.splash-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    animation: splashLogoIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.splash-logo {
+    width: 172px;
+    height: 172px;
+    object-fit: cover;
+    border-radius: 32px;
+    border: 2px solid rgba(255, 204, 0, 0.4);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    display: block;
+}
+.splash-title {
+    color: #ffcc00;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-align: center;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes splashLogoIn {
+    from {
+        opacity: 0;
+        transform: scale(0.88);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+

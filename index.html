@@ -3,17 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>PrestoSpesa v. 1.23</title>
+    <title>PrestoSpesa v. 2.00</title>
+    <style>html, body { background-color: #111111; }</style>
     <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+
+    <!-- Schermata di avvio (Splash Screen) -->
+    <div class="splash-screen" id="splashScreen" role="presentation" aria-hidden="true">
+        <div class="splash-content">
+            <img class="splash-logo" src="./icon-512.png" alt="Logo PrestoSpesa" width="172" height="172">
+            <div class="splash-title">PrestoSpesa</div>
+        </div>
+    </div>
 
     <header>
         <div class="header-title-row">
             <div class="app-title">
                 <span class="app-title-name">PrestoSpesa</span>
-                <span class="app-title-version">v. 1.23</span>
+                <span class="app-title-version">v. 2.00</span>
             </div>
+            <button class="exit-btn" id="exitBtn" type="button" title="Esci dall'app" aria-label="Esci dall'app">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+                    <line x1="12" y1="2" x2="12" y2="12"/>
+                </svg>
+            </button>
         </div>
         <div class="header-stats-row">
             <div class="last-price">Ultimo<span id="lastPriceDisplay">0,00 €</span></div>
@@ -94,7 +109,7 @@
             <button class="key-btn" data-key="9">9</button>
             <button class="key-btn" data-key=",">,</button>
             <button class="key-btn" data-key="0">0</button>
-            <button class="key-btn backspace" data-key="back">C</button>
+            <button class="key-btn backspace" id="backspaceBtn" data-key="back" type="button" aria-label="Cancella cifra (tieni premuto per azzerare)" title="Cancella cifra (tieni premuto per azzerare)">⌫</button>
         </div>
     </div>
 

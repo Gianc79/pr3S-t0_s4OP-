@@ -1,7 +1,7 @@
 {
   "name": "presto-spesa",
   "private": true,
-  "version": "1.23.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 3000 --host",
@@ -11,8 +11,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^6.0.0",
     "@capacitor/app": "^6.0.0",
     "@capacitor/core": "^6.0.0",
+    "@capacitor/haptics": "^6.0.0",
     "@capacitor/keyboard": "^6.0.0",
     "@capacitor/status-bar": "^6.0.0"
   },

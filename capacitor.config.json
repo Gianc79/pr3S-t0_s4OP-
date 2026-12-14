@@ -2,6 +2,7 @@
   "appId": "it.prestospesa.app",
   "appName": "Presto Spesa",
   "webDir": "dist",
+  "backgroundColor": "#111111",
   "server": {
     "androidScheme": "https"
   }
