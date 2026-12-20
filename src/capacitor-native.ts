@@ -5,11 +5,17 @@ import { Keyboard } from '@capacitor/keyboard';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
 
+import { bytesToBase64 } from './export-cart';
+
 export interface NativeNavigationCallbacks {
     isConfirmModalOpen: () => boolean;
     closeConfirmModal: () => void;
+    isExportModalOpen: () => boolean;
+    closeExportModal: () => void;
     isEditModalOpen: () => boolean;
     closeEditModal: () => void;
+    isSelectionModeActive: () => boolean;
+    exitSelectionMode: () => void;
     isListViewOpen: () => boolean;
     closeListView: () => void;
     blurActiveInput: () => boolean;
@@ -18,11 +24,41 @@ export interface NativeNavigationCallbacks {
 
 export type HapticKind = 'light' | 'medium' | 'success';
 
+export type ExportSaveStatus = 'saved' | 'cancelled' | 'error';
+
+export interface ExportSaveResult {
+    status: ExportSaveStatus;
+    via: 'android-picker' | 'web-picker' | 'web-share' | 'web-download';
+}
+
+interface SaveFilePickerOptionsLike {
+    suggestedName?: string;
+    types?: Array<{
+        description?: string;
+        accept: Record<string, string[]>;
+    }>;
+}
+
+interface FileSystemWritableFileStreamLike {
+    write: (data: Blob | BufferSource | string) => Promise<void>;
+    close: () => Promise<void>;
+}
+
+interface FileSystemFileHandleLike {
+    createWritable: () => Promise<FileSystemWritableFileStreamLike>;
+}
+
 declare global {
     interface Window {
         Capacitor?: {
             isNativePlatform?: () => boolean;
         };
+        AndroidFileSaver?: {
+            saveFileWithPicker?: (requestId: string, fileName: string, base64Data: string, mimeType: string) => void;
+            saveFile?: (fileName: string, base64Data: string, mimeType: string) => boolean;
+        };
+        __onAndroidFileSaveResult?: (requestId: string, status: string) => void;
+        showSaveFilePicker?: (options?: SaveFilePickerOptionsLike) => Promise<FileSystemFileHandleLike>;
     }
 }
 
@@ -135,6 +171,124 @@ export function registerServiceWorkerIfWeb(swPath = './sw.js'): void {
     }
 }
 
+const pendingAndroidSaveResolvers = new Map<string, (status: ExportSaveStatus) => void>();
+
+if (typeof window !== 'undefined') {
+    window.__onAndroidFileSaveResult = (requestId: string, status: string) => {
+        const resolver = pendingAndroidSaveResolvers.get(requestId);
+        if (!resolver) return;
+        pendingAndroidSaveResolvers.delete(requestId);
+        if (status === 'saved' || status === 'cancelled') {
+            resolver(status);
+        } else {
+            resolver('error');
+        }
+    };
+}
+
+function saveViaAndroidPicker(fileName: string, bytes: Uint8Array, mimeType: string): Promise<ExportSaveStatus> {
+    return new Promise((resolve) => {
+        const bridge = window.AndroidFileSaver;
+        if (!bridge || typeof bridge.saveFileWithPicker !== 'function') {
+            resolve('error');
+            return;
+        }
+        const requestId = `save_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        pendingAndroidSaveResolvers.set(requestId, resolve);
+        try {
+            const base64 = bytesToBase64(bytes);
+            bridge.saveFileWithPicker(requestId, fileName, base64, mimeType);
+        } catch {
+            pendingAndroidSaveResolvers.delete(requestId);
+            resolve('error');
+        }
+    });
+}
+
+export async function saveExportedFile(
+    fileName: string,
+    bytes: Uint8Array,
+    mimeType: string,
+    extension: string,
+    description: string
+): Promise<ExportSaveResult> {
+    // 1. APK Android: apre la finestra nativa di sistema "Salva con nome" (ACTION_CREATE_DOCUMENT)
+    if (
+        typeof window !== 'undefined' &&
+        window.AndroidFileSaver &&
+        typeof window.AndroidFileSaver.saveFileWithPicker === 'function'
+    ) {
+        const status = await saveViaAndroidPicker(fileName, bytes, mimeType);
+        return { status, via: 'android-picker' };
+    }
+
+    const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([arrayBuffer], { type: mimeType });
+
+    // 2. Browser desktop/web con File System Access API: apre la finestra nativa "Salva con nome"
+    if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: fileName,
+                types: [
+                    {
+                        description,
+                        accept: { [mimeType]: [extension] },
+                    },
+                ],
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            return { status: 'saved', via: 'web-picker' };
+        } catch (err) {
+            const errName = err instanceof DOMException || err instanceof Error ? err.name : '';
+            if (errName === 'AbortError') {
+                return { status: 'cancelled', via: 'web-picker' };
+            }
+            // Se bloccato da iframe cross-origin (SecurityError) o non supportato, passa al passo successivo
+        }
+    }
+
+    // 3. Browser mobile con Web Share API (file): permette di scegliere dove salvare/inviare il file
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+        try {
+            const file = new File([blob], fileName, { type: mimeType });
+            if (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                    files: [file],
+                    title: fileName,
+                });
+                return { status: 'saved', via: 'web-share' };
+            }
+        } catch (err) {
+            const errName = err instanceof DOMException || err instanceof Error ? err.name : '';
+            if (errName === 'AbortError') {
+                return { status: 'cancelled', via: 'web-share' };
+            }
+        }
+    }
+
+    // 4. Fallback universale: download browser
+    try {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        link.rel = 'noopener';
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => {
+            link.remove();
+            URL.revokeObjectURL(url);
+        }, 1200);
+        return { status: 'saved', via: 'web-download' };
+    } catch {
+        return { status: 'error', via: 'web-download' };
+    }
+}
+
 export function initCapacitorNative(callbacks: NativeNavigationCallbacks): void {
     if (!Capacitor.isNativePlatform()) {
         return;
@@ -155,9 +309,20 @@ export function initCapacitorNative(callbacks: NativeNavigationCallbacks): void 
             return;
         }
 
+        if (callbacks.isExportModalOpen()) {
+            callbacks.closeExportModal();
+            Keyboard.hide().catch(() => {});
+            return;
+        }
+
         if (callbacks.isEditModalOpen()) {
             callbacks.closeEditModal();
             Keyboard.hide().catch(() => {});
+            return;
+        }
+
+        if (callbacks.isSelectionModeActive()) {
+            callbacks.exitSelectionMode();
             return;
         }
 

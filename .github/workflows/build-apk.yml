@@ -37,17 +37,22 @@ jobs:
           cat << EOF > "$MAIN_ACT"
           $PKG_LINE
 
+          import android.app.Activity;
           import android.content.ContentResolver;
           import android.content.ContentValues;
+          import android.content.Intent;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.os.Environment;
           import android.provider.MediaStore;
           import android.util.Base64;
+          import android.view.ActionMode;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowCompat;
@@ -61,10 +66,45 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private int lastTopInsetDp = 0;
               private int lastBottomInsetDp = 0;
+              private ActivityResultLauncher<Intent> createDocumentLauncher;
+              private String pendingSaveRequestId = null;
+              private byte[] pendingSaveBytes = null;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  createDocumentLauncher = registerForActivityResult(
+                      new ActivityResultContracts.StartActivityForResult(),
+                      result -> {
+                          String reqId = pendingSaveRequestId;
+                          byte[] bytes = pendingSaveBytes;
+                          pendingSaveRequestId = null;
+                          pendingSaveBytes = null;
+                          if (reqId == null) return;
+
+                          if (
+                              result.getResultCode() == Activity.RESULT_OK &&
+                              result.getData() != null &&
+                              result.getData().getData() != null &&
+                              bytes != null
+                          ) {
+                              Uri uri = result.getData().getData();
+                              try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                  if (out != null) {
+                                      out.write(bytes);
+                                      out.flush();
+                                      notifyFileSaveResult(reqId, "saved");
+                                      return;
+                                  }
+                              } catch (Exception e) {
+                                  notifyFileSaveResult(reqId, "error");
+                                  return;
+                              }
+                          }
+                          notifyFileSaveResult(reqId, "cancelled");
+                      }
+                  );
+
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                       WindowManager.LayoutParams lp = getWindow().getAttributes();
                       lp.layoutInDisplayCutoutMode =
@@ -76,6 +116,18 @@ jobs:
                   registerNativeFileSaver();
               }
 
+              private void notifyFileSaveResult(String requestId, String status) {
+                  if (getBridge() == null) return;
+                  WebView webView = getBridge().getWebView();
+                  if (webView == null) return;
+                  final String safeId = requestId.replaceAll("[^A-Za-z0-9_-]", "");
+                  final String safeStatus = status.replaceAll("[^A-Za-z0-9_-]", "");
+                  final String js =
+                      "window.__onAndroidFileSaveResult && window.__onAndroidFileSaveResult('" +
+                      safeId + "','" + safeStatus + "');";
+                  webView.post(() -> webView.evaluateJavascript(js, null));
+              }
+
               private void registerNativeFileSaver() {
                   if (getBridge() == null) return;
                   WebView webView = getBridge().getWebView();
@@ -84,6 +136,28 @@ jobs:
               }
 
               private class AndroidFileSaverBridge {
+                  @JavascriptInterface
+                  public void saveFileWithPicker(String requestId, String fileName, String base64Data, String mimeType) {
+                      runOnUiThread(() -> {
+                          try {
+                              if (pendingSaveRequestId != null) {
+                                  notifyFileSaveResult(pendingSaveRequestId, "cancelled");
+                              }
+                              pendingSaveRequestId = requestId;
+                              pendingSaveBytes = Base64.decode(base64Data, Base64.DEFAULT);
+                              Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                              intent.addCategory(Intent.CATEGORY_OPENABLE);
+                              intent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "*/*");
+                              intent.putExtra(Intent.EXTRA_TITLE, fileName);
+                              createDocumentLauncher.launch(intent);
+                          } catch (Exception e) {
+                              pendingSaveRequestId = null;
+                              pendingSaveBytes = null;
+                              notifyFileSaveResult(requestId, "error");
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public boolean saveFile(String fileName, String base64Data, String mimeType) {
                       try {
@@ -118,6 +192,14 @@ jobs:
                       } catch (Exception e) {
                           return false;
                       }
+                  }
+              }
+
+              @Override
+              public void onActionModeStarted(ActionMode mode) {
+                  super.onActionModeStarted(mode);
+                  if (mode != null && mode.getMenu() != null) {
+                      mode.getMenu().clear();
                   }
               }
 

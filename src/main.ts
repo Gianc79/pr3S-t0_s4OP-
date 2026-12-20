@@ -6,7 +6,15 @@ import {
     isNativeSpeechAvailable,
     recognizeNativeSpeech,
     stopNativeSpeech,
+    saveExportedFile,
 } from './capacitor-native';
+import {
+    ExportFormat,
+    buildBaseExportName,
+    formatDateToDisplay,
+    generateCartExport,
+    getTodayIsoDate,
+} from './export-cart';
 
 interface CartItem {
     id: number;
@@ -67,16 +75,20 @@ const itemsContainer = document.getElementById('itemsContainer') as HTMLElement;
 const itemCount = document.getElementById('itemCount') as HTMLElement;
 const toast = document.getElementById('toast') as HTMLElement;
 const priceDisplay = document.getElementById('priceDisplay') as HTMLElement;
+const priceDisplayBox = document.querySelector('.price-display-box') as HTMLElement | null;
 const descriptionInput = document.getElementById('descriptionInput') as HTMLInputElement;
 const micBtn = document.getElementById('micBtn') as HTMLButtonElement | null;
 const qtyDisplay = document.getElementById('qtyDisplay') as HTMLElement;
 const qtyUp = document.getElementById('qtyUp') as HTMLButtonElement;
 const qtyDown = document.getElementById('qtyDown') as HTMLButtonElement;
+const signToggleBtn = document.getElementById('signToggleBtn') as HTMLButtonElement | null;
 const addBtn = document.getElementById('addBtn') as HTMLButtonElement;
 const editModal = document.getElementById('editModal') as HTMLElement;
 const editItemForm = document.getElementById('editItemForm') as HTMLFormElement;
 const editDescriptionInput = document.getElementById('editDescriptionInput') as HTMLInputElement;
 const editMicBtn = document.getElementById('editMicBtn') as HTMLButtonElement | null;
+const editSignToggleBtn = document.getElementById('editSignToggleBtn') as HTMLButtonElement | null;
+const editPriceContainer = document.querySelector('.edit-price-container') as HTMLElement | null;
 const editPriceInput = document.getElementById('editPriceInput') as HTMLInputElement;
 const editError = document.getElementById('editError') as HTMLElement;
 const cancelEditBtn = document.getElementById('cancelEditBtn') as HTMLButtonElement;
@@ -86,6 +98,28 @@ const clearBtn = document.getElementById('clearBtn') as HTMLButtonElement | null
 const cartToast = document.getElementById('cartToast') as HTMLElement | null;
 const descriptionContainer = document.querySelector('.description-container') as HTMLElement | null;
 const editDescContainer = document.querySelector('.edit-desc-container') as HTMLElement | null;
+
+// Carrello: header dinamico, selezione multipla ed esportazione (v. 2.01)
+const listHeaderLabel = document.getElementById('listHeaderLabel') as HTMLElement | null;
+const openExportBtn = document.getElementById('openExportBtn') as HTMLButtonElement | null;
+const toggleSelectAllBtn = document.getElementById('toggleSelectAllBtn') as HTMLButtonElement | null;
+const cancelSelectionBtn = document.getElementById('cancelSelectionBtn') as HTMLButtonElement | null;
+const deleteSelectedBtn = document.getElementById('deleteSelectedBtn') as HTMLButtonElement | null;
+
+// Finestra Modale Esporta Spesa
+const exportModal = document.getElementById('exportModal') as HTMLElement | null;
+const exportForm = document.getElementById('exportForm') as HTMLFormElement | null;
+const closeExportXBtn = document.getElementById('closeExportXBtn') as HTMLButtonElement | null;
+const cancelExportBtn = document.getElementById('cancelExportBtn') as HTMLButtonElement | null;
+const confirmExportBtn = document.getElementById('confirmExportBtn') as HTMLButtonElement | null;
+const exportNameInput = document.getElementById('exportNameInput') as HTMLInputElement | null;
+const exportNameCounter = document.getElementById('exportNameCounter') as HTMLElement | null;
+const exportDateInput = document.getElementById('exportDateInput') as HTMLInputElement | null;
+const exportDateText = document.getElementById('exportDateText') as HTMLElement | null;
+const exportDateWrapper = document.getElementById('exportDateWrapper') as HTMLElement | null;
+const exportFilePreview = document.getElementById('exportFilePreview') as HTMLElement | null;
+const exportError = document.getElementById('exportError') as HTMLElement | null;
+const exportOptionCards = Array.from(document.querySelectorAll<HTMLElement>('.export-option-card'));
 
 // In-app confirm elements
 const confirmModal = document.getElementById('confirmModal') as HTMLElement;
@@ -108,10 +142,14 @@ cart = cart.map(item => ({ ...item, quantity: clampQuantity(item.quantity || 1) 
 
 let lastPrice = parseFloat(localStorage.getItem('lastPrice') || '') || 0;
 let currentInput = "0,00";
+let isNegativeInput = false;
 let currentQty = 1;
 let toastTimeout: ReturnType<typeof setTimeout> | null = null;
 let editingItemId: number | null = null;
 let editingDefaultLabel: string | null = null;
+let selectionMode = false;
+const selectedItemIds = new Set<number>();
+let selectedExportFormat: ExportFormat = 'xlsx';
 
 // v. 1.23: Scorrimento rapido continuo su pressione prolungata delle frecce quantità
 let qtyHoldTimer: ReturnType<typeof setTimeout> | null = null;
@@ -369,6 +407,26 @@ function stopListeningEditUI(): void {
 
 updateUI();
 
+function setNegativeInput(negative: boolean): void {
+    isNegativeInput = negative;
+    if (signToggleBtn) {
+        signToggleBtn.classList.toggle('active', negative);
+        signToggleBtn.setAttribute('aria-pressed', String(negative));
+    }
+    if (priceDisplayBox) {
+        priceDisplayBox.classList.toggle('negative', negative);
+    }
+    formatDisplayInput();
+}
+
+if (signToggleBtn) {
+    signToggleBtn.addEventListener('click', () => {
+        descriptionInput.blur();
+        triggerHaptic('light');
+        setNegativeInput(!isNegativeInput);
+    });
+}
+
 function deleteOneChar(): void {
     if (currentInput !== "0,00") {
         currentInput = currentInput.slice(0, -1);
@@ -376,6 +434,8 @@ function deleteOneChar(): void {
             currentInput = "0,00";
         }
         formatDisplayInput();
+    } else if (isNegativeInput) {
+        setNegativeInput(false);
     }
 }
 
@@ -435,9 +495,9 @@ if (backspaceBtn) {
         clearBackspaceTimer();
         backspaceHoldTimer = setTimeout(() => {
             backspaceLongPressed = true;
-            if (currentInput !== "0,00") {
+            if (currentInput !== "0,00" || isNegativeInput) {
                 currentInput = "0,00";
-                formatDisplayInput();
+                setNegativeInput(false);
                 triggerHaptic('medium');
             }
         }, 450);
@@ -478,26 +538,30 @@ function formatNumberWithThousands(numStr: string): string {
 }
 
 function formatDisplayInput(): void {
-    priceDisplay.innerText = formatNumberWithThousands(currentInput);
+    const formatted = formatNumberWithThousands(currentInput);
+    priceDisplay.innerText = isNegativeInput ? `-${formatted}` : formatted;
 }
 
 function formatCurrency(val: number): string {
-    const fixed = (Number.isFinite(val) ? val : 0).toFixed(2);
+    const safeVal = Number.isFinite(val) ? Math.round(val * 100) / 100 : 0;
+    const isNeg = safeVal < 0;
+    const fixed = Math.abs(safeVal).toFixed(2);
     const [intPart, decPart] = fixed.split('.');
     const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    return `${intFormatted},${decPart} €`;
+    return `${isNeg ? '-' : ''}${intFormatted},${decPart} €`;
 }
 
 addBtn.addEventListener('click', () => {
     descriptionInput.blur();
     const cleanStr = currentInput.replace(/\./g, '').replace(',', '.');
-    const numericVal = parseFloat(cleanStr);
-    if (isNaN(numericVal) || numericVal <= 0) {
+    const absVal = parseFloat(cleanStr);
+    if (isNaN(absVal) || absVal <= 0) {
         triggerHaptic('medium');
         showToast("Inserisci un prezzo valido");
         return;
     }
 
+    const numericVal = isNegativeInput ? -absVal : absVal;
     const description = descriptionInput.value.trim().slice(0, 25);
     const addedItem: CartItem = { id: Date.now(), price: numericVal, quantity: currentQty, description };
     cart.unshift(addedItem);
@@ -517,13 +581,82 @@ addBtn.addEventListener('click', () => {
     currentQty = 1;
     qtyDisplay.innerText = "1";
     descriptionInput.value = "";
-    formatDisplayInput();
+    setNegativeInput(false);
 });
 
 function saveAndRender(): void {
     localStorage.setItem('cart', JSON.stringify(cart));
     localStorage.setItem('lastPrice', String(lastPrice));
     updateUI();
+}
+
+function updateSelectionChrome(): void {
+    // Rimuove eventuali ID non più presenti nel carrello
+    const validIds = new Set(cart.map(item => item.id));
+    for (const id of Array.from(selectedItemIds)) {
+        if (!validIds.has(id)) {
+            selectedItemIds.delete(id);
+        }
+    }
+
+    if (cart.length === 0 && selectionMode) {
+        selectionMode = false;
+        selectedItemIds.clear();
+    }
+
+    listView.classList.toggle('selection-mode', selectionMode);
+
+    if (listHeaderLabel) {
+        if (selectionMode) {
+            const count = selectedItemIds.size;
+            listHeaderLabel.textContent = count === 1 ? '1 selezionato' : `${count} selezionati`;
+        } else {
+            listHeaderLabel.textContent = 'Carrello';
+        }
+    }
+
+    if (toggleSelectAllBtn) {
+        const allSelected = cart.length > 0 && selectedItemIds.size === cart.length;
+        toggleSelectAllBtn.textContent = allSelected ? 'Nessuno' : 'Tutti';
+    }
+
+    if (deleteSelectedBtn) {
+        const count = selectedItemIds.size;
+        deleteSelectedBtn.textContent = `Elimina (${count})`;
+        deleteSelectedBtn.disabled = count === 0;
+        deleteSelectedBtn.setAttribute('aria-disabled', String(count === 0));
+    }
+}
+
+function enterSelectionMode(initialItemId: number): void {
+    hideCartToast();
+    selectionMode = true;
+    selectedItemIds.clear();
+    selectedItemIds.add(initialItemId);
+    triggerHaptic('medium');
+    updateUI();
+}
+
+function exitSelectionMode(): void {
+    if (!selectionMode && selectedItemIds.size === 0) return;
+    selectionMode = false;
+    selectedItemIds.clear();
+    updateUI();
+}
+
+function toggleItemSelection(itemId: number, rowEl?: HTMLElement): void {
+    if (selectedItemIds.has(itemId)) {
+        selectedItemIds.delete(itemId);
+    } else {
+        selectedItemIds.add(itemId);
+    }
+    triggerHaptic('light');
+    if (rowEl) {
+        const isSelected = selectedItemIds.has(itemId);
+        rowEl.classList.toggle('selected', isSelected);
+        rowEl.setAttribute('aria-selected', String(isSelected));
+    }
+    updateSelectionChrome();
 }
 
 function updateUI(): void {
@@ -533,24 +666,35 @@ function updateUI(): void {
     const formattedLast = formatCurrency(lastPrice);
 
     totalDisplay.innerText = formattedTotal;
+    totalDisplay.classList.toggle('negative', total < -0.004);
     lastPriceDisplay.innerText = formattedLast;
+    lastPriceDisplay.classList.toggle('negative', lastPrice < -0.004);
     listTotal.innerText = "Tot: " + formattedTotal;
+    listTotal.classList.toggle('negative', total < -0.004);
     itemCount.innerText = String(totalItemsCount);
 
+    const isEmpty = cart.length === 0;
     if (clearBtn) {
-        const isEmpty = cart.length === 0;
         clearBtn.disabled = isEmpty;
         clearBtn.setAttribute('aria-disabled', String(isEmpty));
     }
+    if (openExportBtn) {
+        openExportBtn.disabled = isEmpty;
+        openExportBtn.setAttribute('aria-disabled', String(isEmpty));
+    }
 
-    itemsContainer.innerHTML = cart.length === 0 ? '<p style="text-align:center; color:#777; margin-top:30px;">Carrello vuoto</p>' : '';
+    updateSelectionChrome();
+
+    itemsContainer.innerHTML = isEmpty ? '<p style="text-align:center; color:#777; margin-top:30px;">Carrello vuoto</p>' : '';
 
     cart.forEach((item, index) => {
+        const isNegativeItem = item.price < 0;
         const subtotal = formatCurrency(item.price * item.quantity);
         const unitPrice = formatCurrency(item.price);
         const displayDescription = item.description && item.description.trim()
             ? item.description.trim()
             : `Art. ${cart.length - index}`;
+        const isSelected = selectionMode && selectedItemIds.has(item.id);
 
         const wrapper = document.createElement('div');
         wrapper.className = 'item-swipe-wrapper';
@@ -569,40 +713,43 @@ function updateUI(): void {
         `;
 
         const row = document.createElement('div');
-        row.className = 'item-row';
+        row.className = isSelected ? 'item-row selected' : 'item-row';
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-selected', String(isSelected));
         row.innerHTML = `
-            <div class="item-top-row">
-                <strong class="item-name" title="${escapeHtml(displayDescription)}">${escapeHtml(displayDescription)}</strong>
-            </div>
-            <div class="item-bottom-row">
-                <div class="item-price-line">
-                    <span>${unitPrice} cad.</span>
-                    <button class="edit-price-btn" type="button" onclick="editItem(${item.id})" aria-label="Modifica articolo ${cart.length - index}" title="Modifica descrizione e prezzo">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M12 20h9"/>
-                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-                        </svg>
-                    </button>
+            <span class="item-select-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"/>
+                </svg>
+            </span>
+            <div class="item-content">
+                <div class="item-top-row">
+                    <strong class="item-name" title="${escapeHtml(displayDescription)}">${escapeHtml(displayDescription)}</strong>
                 </div>
-                <div class="qty-controls">
-                    <button class="qty-btn" onclick="changeQty(${item.id}, -1)" aria-label="Diminuisci quantità">−</button>
-                    <span class="qty-val">${item.quantity}</span>
-                    <button class="qty-btn" onclick="changeQty(${item.id}, 1)" aria-label="Aumenta quantità">+</button>
-                </div>
-                <div class="item-subtotal-actions">
-                    <div class="item-subtotal">${subtotal}</div>
+                <div class="item-bottom-row">
+                    <div class="item-price-line${isNegativeItem ? ' negative' : ''}">
+                        <span>${unitPrice} cad.</span>
+                    </div>
+                    <div class="qty-controls">
+                        <button class="qty-btn" type="button" onclick="event.stopPropagation(); changeQty(${item.id}, -1)" aria-label="Diminuisci quantità">−</button>
+                        <span class="qty-val">${item.quantity}</span>
+                        <button class="qty-btn" type="button" onclick="event.stopPropagation(); changeQty(${item.id}, 1)" aria-label="Aumenta quantità">+</button>
+                    </div>
+                    <div class="item-subtotal-actions">
+                        <div class="item-subtotal${isNegativeItem ? ' negative' : ''}">${subtotal}</div>
+                    </div>
                 </div>
             </div>
         `;
 
-        attachItemSwipeToDelete(row, bg, item.id);
+        attachItemRowInteractions(row, bg, item.id);
         wrapper.appendChild(bg);
         wrapper.appendChild(row);
         itemsContainer.appendChild(wrapper);
     });
 }
 
-function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: number): void {
+function attachItemRowInteractions(row: HTMLElement, bg: HTMLElement, itemId: number): void {
     let startX = 0;
     let startY = 0;
     let startTime = 0;
@@ -611,8 +758,18 @@ function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: numb
     let direction: 'horizontal' | 'vertical' | null = null;
     let thresholdReached = false;
     let removing = false;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+    let longPressTriggered = false;
 
-    const resetSwipe = () => {
+    const clearLongPress = () => {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+    };
+
+    const resetGesture = () => {
+        clearLongPress();
         activePointerId = null;
         direction = null;
         currentDx = 0;
@@ -622,9 +779,15 @@ function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: numb
         row.style.transform = '';
     };
 
+    row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+    });
+
     row.addEventListener('pointerdown', (e) => {
         if (removing || e.button !== 0) return;
-        if ((e.target as HTMLElement | null)?.closest('button')) return;
+        const target = e.target as HTMLElement | null;
+        if (!selectionMode && target?.closest('.qty-controls')) return;
+
         activePointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
@@ -632,12 +795,35 @@ function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: numb
         currentDx = 0;
         direction = null;
         thresholdReached = false;
+        longPressTriggered = false;
+        clearLongPress();
+
+        if (!selectionMode) {
+            longPressTimer = setTimeout(() => {
+                if (activePointerId === e.pointerId && direction === null && !removing) {
+                    longPressTriggered = true;
+                    activePointerId = null;
+                    enterSelectionMode(itemId);
+                }
+            }, 460);
+        }
     });
 
     row.addEventListener('pointermove', (e) => {
         if (removing || activePointerId !== e.pointerId) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
+
+        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+            clearLongPress();
+        }
+
+        if (selectionMode) {
+            if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                direction = 'vertical';
+            }
+            return;
+        }
 
         if (direction === null) {
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
@@ -670,10 +856,29 @@ function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: numb
         }
     });
 
-    const finishSwipe = (e: PointerEvent) => {
+    const finishGesture = (e: PointerEvent) => {
+        clearLongPress();
         if (removing || activePointerId !== e.pointerId) return;
+
+        if (longPressTriggered) {
+            resetGesture();
+            return;
+        }
+
+        const isCleanTap = e.type === 'pointerup' && direction === null;
+        if (isCleanTap) {
+            resetGesture();
+            if (selectionMode) {
+                toggleItemSelection(itemId, row);
+            } else {
+                triggerHaptic('light');
+                window.editItem(itemId);
+            }
+            return;
+        }
+
         if (direction !== 'horizontal') {
-            resetSwipe();
+            resetGesture();
             return;
         }
 
@@ -691,15 +896,16 @@ function attachItemSwipeToDelete(row: HTMLElement, bg: HTMLElement, itemId: numb
                 removeItemWithUndo(itemId);
             }, 190);
         } else {
-            resetSwipe();
+            resetGesture();
         }
     };
 
-    row.addEventListener('pointerup', finishSwipe);
-    row.addEventListener('pointercancel', finishSwipe);
+    row.addEventListener('pointerup', finishGesture);
+    row.addEventListener('pointercancel', finishGesture);
 }
 
 window.changeQty = function(id: number, delta: number): void {
+    if (selectionMode) return;
     const item = cart.find(i => i.id === id);
     if (item) {
         const nextQty = clampQuantity(item.quantity, delta);
@@ -722,10 +928,13 @@ function escapeHtml(value: string): string {
     return String(value).replace(/[&<>"']/g, character => map[character]);
 }
 
-function attachSelectAllOnTap(input: HTMLInputElement): void {
+// v. 2.01: Selezione intera del testo esistente al focus/tap e blocco del menu contestuale nativo
+function attachSelectAllWithoutContextMenu(input: HTMLInputElement | null): void {
+    if (!input) return;
     let selectAllPending = false;
 
     const selectAll = () => {
+        if (!input.value) return;
         try {
             input.setSelectionRange(0, input.value.length);
         } catch {
@@ -733,11 +942,20 @@ function attachSelectAllOnTap(input: HTMLInputElement): void {
         }
     };
 
+    input.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    });
+
     input.addEventListener('focus', () => {
+        if (!input.value) return;
         selectAllPending = true;
         selectAll();
-        requestAnimationFrame(selectAll);
-        setTimeout(selectAll, 0);
+        requestAnimationFrame(() => {
+            if (selectAllPending && document.activeElement === input) {
+                selectAll();
+            }
+        });
     });
 
     input.addEventListener('mouseup', (e) => {
@@ -749,6 +967,7 @@ function attachSelectAllOnTap(input: HTMLInputElement): void {
     input.addEventListener('click', () => {
         if (selectAllPending) {
             selectAll();
+            selectAllPending = false;
         }
     });
 
@@ -761,8 +980,40 @@ function attachSelectAllOnTap(input: HTMLInputElement): void {
     });
 }
 
-attachSelectAllOnTap(editDescriptionInput);
-attachSelectAllOnTap(editPriceInput);
+attachSelectAllWithoutContextMenu(descriptionInput);
+attachSelectAllWithoutContextMenu(editDescriptionInput);
+attachSelectAllWithoutContextMenu(editPriceInput);
+attachSelectAllWithoutContextMenu(exportNameInput);
+
+function syncEditSignUI(forceNegative?: boolean): void {
+    const isNeg = typeof forceNegative === 'boolean'
+        ? forceNegative
+        : /^\s*[-−]/.test(editPriceInput.value);
+    if (editSignToggleBtn) {
+        editSignToggleBtn.classList.toggle('active', isNeg);
+        editSignToggleBtn.setAttribute('aria-pressed', String(isNeg));
+    }
+    if (editPriceContainer) {
+        editPriceContainer.classList.toggle('negative', isNeg);
+    }
+}
+
+if (editSignToggleBtn) {
+    editSignToggleBtn.addEventListener('click', () => {
+        triggerHaptic('light');
+        const trimmed = editPriceInput.value.trim();
+        if (/^[-−]/.test(trimmed)) {
+            editPriceInput.value = trimmed.replace(/^[-−]\s*/, '');
+        } else {
+            editPriceInput.value = trimmed ? `-${trimmed}` : '-';
+        }
+        syncEditSignUI();
+    });
+}
+
+editPriceInput.addEventListener('input', () => {
+    syncEditSignUI();
+});
 
 window.editItem = function(id: number): void {
     const item = cart.find(i => i.id === id);
@@ -780,10 +1031,12 @@ window.editItem = function(id: number): void {
     editingDefaultLabel = hasCustomDescription ? null : articleLabel;
     editDescriptionInput.value = hasCustomDescription && item.description ? item.description.trim() : articleLabel;
 
-    const fixed = item.price.toFixed(2);
+    const isNeg = item.price < 0;
+    const fixed = Math.abs(item.price).toFixed(2);
     const [intP, decP] = fixed.split('.');
     const formattedInt = intP.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    editPriceInput.value = `${formattedInt},${decP}`;
+    editPriceInput.value = `${isNeg ? '-' : ''}${formattedInt},${decP}`;
+    syncEditSignUI(isNeg);
 
     editError.textContent = '';
     editModal.classList.add('active');
@@ -803,6 +1056,7 @@ function closeEditModal(): void {
     editModal.classList.remove('active');
     editModal.setAttribute('aria-hidden', 'true');
     editItemForm.reset();
+    syncEditSignUI(false);
     editError.textContent = '';
     editingItemId = null;
     editingDefaultLabel = null;
@@ -810,10 +1064,192 @@ function closeEditModal(): void {
 
 cancelEditBtn.addEventListener('click', closeEditModal);
 
+// Gestione finestra Modale Esporta Spesa (v. 2.01)
+function updateExportPreview(): void {
+    const rawName = exportNameInput ? exportNameInput.value : '';
+    const isoDate = exportDateInput && exportDateInput.value ? exportDateInput.value : getTodayIsoDate();
+
+    if (exportNameCounter) {
+        exportNameCounter.textContent = `${rawName.length}/10`;
+    }
+    if (exportDateText) {
+        exportDateText.textContent = formatDateToDisplay(isoDate);
+    }
+    if (exportFilePreview) {
+        const baseName = buildBaseExportName(rawName, isoDate);
+        exportFilePreview.textContent = `${baseName}.${selectedExportFormat}`;
+    }
+}
+
+function setExportFormat(format: ExportFormat): void {
+    selectedExportFormat = format;
+    exportOptionCards.forEach(card => {
+        const cardFmt = card.getAttribute('data-format');
+        const isSelected = cardFmt === format;
+        card.classList.toggle('selected', isSelected);
+        const radio = card.querySelector<HTMLInputElement>('input[type="radio"]');
+        if (radio) radio.checked = isSelected;
+    });
+    updateExportPreview();
+}
+
+function openExportModal(): void {
+    if (!exportModal || cart.length === 0) return;
+    hideCartToast();
+    if (exportNameInput) {
+        exportNameInput.value = 'Spesa';
+    }
+    if (exportDateInput) {
+        exportDateInput.value = getTodayIsoDate();
+    }
+    if (exportError) {
+        exportError.textContent = '';
+    }
+    setExportFormat('xlsx');
+    exportModal.classList.add('active');
+    exportModal.setAttribute('aria-hidden', 'false');
+}
+
+function closeExportModal(): void {
+    if (!exportModal) return;
+    exportModal.classList.remove('active');
+    exportModal.setAttribute('aria-hidden', 'true');
+    if (exportError) {
+        exportError.textContent = '';
+    }
+}
+
+if (openExportBtn) {
+    openExportBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (cart.length === 0) return;
+        triggerHaptic('light');
+        openExportModal();
+    });
+}
+
+if (closeExportXBtn) {
+    closeExportXBtn.addEventListener('click', closeExportModal);
+}
+if (cancelExportBtn) {
+    cancelExportBtn.addEventListener('click', closeExportModal);
+}
+
+if (exportNameInput) {
+    exportNameInput.addEventListener('input', () => {
+        if (exportNameInput.value.length > 10) {
+            exportNameInput.value = exportNameInput.value.slice(0, 10);
+        }
+        if (exportError) exportError.textContent = '';
+        updateExportPreview();
+    });
+}
+
+if (exportDateInput) {
+    exportDateInput.addEventListener('change', () => {
+        if (!exportDateInput.value) {
+            exportDateInput.value = getTodayIsoDate();
+        }
+        updateExportPreview();
+    });
+}
+
+if (exportDateWrapper && exportDateInput) {
+    exportDateWrapper.addEventListener('click', () => {
+        const pickerInput = exportDateInput as HTMLInputElement & { showPicker?: () => void };
+        if (typeof pickerInput.showPicker === 'function') {
+            try {
+                pickerInput.showPicker();
+            } catch {
+                // Gestito nativamente dall'input sovrapposto
+            }
+        }
+    });
+}
+
+exportOptionCards.forEach(card => {
+    card.addEventListener('click', () => {
+        const fmt = card.getAttribute('data-format') as ExportFormat | null;
+        if (fmt === 'xlsx' || fmt === 'json' || fmt === 'csv') {
+            triggerHaptic('light');
+            setExportFormat(fmt);
+        }
+    });
+});
+
+if (exportForm) {
+    let exportInFlight = false;
+    exportForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (exportInFlight) return;
+        if (cart.length === 0) {
+            closeExportModal();
+            return;
+        }
+
+        const rawName = exportNameInput ? exportNameInput.value.trim() : '';
+        if (rawName.length > 10) {
+            if (exportError) {
+                exportError.textContent = 'Il nome della Spesa può contenere al massimo 10 caratteri.';
+            }
+            exportNameInput?.focus();
+            return;
+        }
+
+        if (rawName && /[\\/:*?"<>|]/.test(rawName)) {
+            if (exportError) {
+                exportError.textContent = 'Rimuovi i caratteri non validi (\\ / : * ? " < > |).';
+            }
+            exportNameInput?.focus();
+            return;
+        }
+
+        exportInFlight = true;
+        if (confirmExportBtn) confirmExportBtn.disabled = true;
+        if (exportError) exportError.textContent = '';
+
+        try {
+            const isoDate = exportDateInput && exportDateInput.value ? exportDateInput.value : getTodayIsoDate();
+            const payload = generateCartExport(cart, selectedExportFormat, rawName || 'Spesa', isoDate);
+            const result = await saveExportedFile(
+                payload.fileName,
+                payload.bytes,
+                payload.mimeType,
+                payload.extension,
+                payload.description
+            );
+
+            if (result.status === 'saved') {
+                triggerHaptic('success');
+                closeExportModal();
+                showCartInfoToast(`File salvato: ${payload.fileName}`, 3500);
+            } else if (result.status === 'cancelled') {
+                // L'utente ha annullato la finestra di salvataggio: resta nella modale senza errori
+                return;
+            } else {
+                triggerHaptic('medium');
+                if (exportError) {
+                    exportError.textContent = 'Impossibile completare il salvataggio del file.';
+                }
+            }
+        } finally {
+            exportInFlight = false;
+            if (confirmExportBtn) confirmExportBtn.disabled = false;
+        }
+    });
+}
+
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-        if (editModal.classList.contains('active')) closeEditModal();
-        if (confirmModal.classList.contains('active')) closeConfirmModal();
+        if (confirmModal.classList.contains('active')) {
+            closeConfirmModal();
+        } else if (exportModal?.classList.contains('active')) {
+            closeExportModal();
+        } else if (editModal.classList.contains('active')) {
+            closeEditModal();
+        } else if (selectionMode) {
+            exitSelectionMode();
+        }
     }
 });
 
@@ -834,16 +1270,16 @@ editItemForm.addEventListener('submit', event => {
         return;
     }
 
-    const normalizedPrice = enteredPrice.replace(/\./g, '');
-    if (!/^\d{1,4}(?:[.,]\d{1,2})?$/.test(normalizedPrice)) {
-        editError.textContent = 'Prezzo non valido: usa fino a 4 cifre intere e 2 decimali, ad esempio 1.250,00 o 12,50.';
+    const normalizedPrice = enteredPrice.replace(/\s+/g, '').replace(/^−/, '-').replace(/\./g, '');
+    if (!/^-?\d{1,4}(?:[.,]\d{1,2})?$/.test(normalizedPrice)) {
+        editError.textContent = 'Prezzo non valido: usa fino a 4 cifre intere e 2 decimali, ad esempio 1.250,00 o -5,00.';
         editPriceInput.focus();
         return;
     }
 
     const newPrice = Number(normalizedPrice.replace(',', '.'));
-    if (!Number.isFinite(newPrice) || newPrice <= 0) {
-        editError.textContent = 'Il prezzo deve essere maggiore di zero.';
+    if (!Number.isFinite(newPrice) || newPrice === 0) {
+        editError.textContent = 'Il prezzo deve essere diverso da zero.';
         editPriceInput.focus();
         return;
     }
@@ -895,6 +1331,27 @@ function hideCartToast(): void {
     cartToast.classList.remove('show', 'swiping');
     cartToast.style.transform = '';
     cartToast.style.opacity = '';
+}
+
+function showCartInfoToast(messageText: string, duration = 3000): void {
+    if (!cartToast) return;
+    if (cartToastTimeout) clearTimeout(cartToastTimeout);
+
+    cartToast.classList.remove('swiping');
+    cartToast.style.transform = '';
+    cartToast.style.opacity = '';
+    cartToast.replaceChildren();
+
+    const msgEl = document.createElement('span');
+    msgEl.className = 'cart-toast-msg';
+    msgEl.textContent = messageText;
+
+    cartToast.appendChild(msgEl);
+    cartToast.classList.add('show');
+
+    cartToastTimeout = setTimeout(() => {
+        hideCartToast();
+    }, duration);
 }
 
 function showCartUndoToast(itemLabel: string, onUndo: () => void, duration = 4500): void {
@@ -1035,8 +1492,52 @@ openList.addEventListener('click', (e) => {
 closeList.addEventListener('click', (e) => {
     e.preventDefault();
     hideCartToast();
+    exitSelectionMode();
     listView.classList.remove('active');
 });
+
+if (toggleSelectAllBtn) {
+    toggleSelectAllBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (!selectionMode || cart.length === 0) return;
+        triggerHaptic('light');
+        if (selectedItemIds.size === cart.length) {
+            selectedItemIds.clear();
+        } else {
+            cart.forEach(item => selectedItemIds.add(item.id));
+        }
+        updateUI();
+    });
+}
+
+if (cancelSelectionBtn) {
+    cancelSelectionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        triggerHaptic('light');
+        exitSelectionMode();
+    });
+}
+
+if (deleteSelectedBtn) {
+    deleteSelectedBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const count = selectedItemIds.size;
+        if (count === 0) return;
+        triggerHaptic('light');
+        const message = count === 1
+            ? 'Sei sicuro di voler eliminare l’articolo selezionato?'
+            : `Sei sicuro di voler eliminare i ${count} articoli selezionati?`;
+        showInAppConfirm('Elimina articoli', message, 'Elimina', () => {
+            hideCartToast();
+            cart = cart.filter(item => !selectedItemIds.has(item.id));
+            lastPrice = cart.length > 0 ? cart[0].price : 0;
+            selectionMode = false;
+            selectedItemIds.clear();
+            triggerHaptic('medium');
+            saveAndRender();
+        });
+    });
+}
 
 if (exitBtn) {
     exitBtn.addEventListener('click', (e) => {
@@ -1066,6 +1567,8 @@ if (clearBtn) {
         triggerHaptic('light');
         showInAppConfirm('Svuota carrello', 'Sei sicuro di voler svuotare interamente il carrello?', 'Svuota', () => {
             hideCartToast();
+            selectionMode = false;
+            selectedItemIds.clear();
             cart = [];
             lastPrice = 0;
             saveAndRender();
@@ -1133,11 +1636,16 @@ function showToast(msg: string, onUndo: (() => boolean) | null = null, duration 
 initCapacitorNative({
     isConfirmModalOpen: () => confirmModal.classList.contains('active'),
     closeConfirmModal,
+    isExportModalOpen: () => Boolean(exportModal?.classList.contains('active')),
+    closeExportModal,
     isEditModalOpen: () => editModal.classList.contains('active'),
     closeEditModal,
+    isSelectionModeActive: () => selectionMode,
+    exitSelectionMode,
     isListViewOpen: () => listView.classList.contains('active'),
     closeListView: () => {
         hideCartToast();
+        exitSelectionMode();
         listView.classList.remove('active');
     },
     blurActiveInput: () => {

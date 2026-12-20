@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>PrestoSpesa v. 2.00</title>
+    <title>PrestoSpesa v. 2.01</title>
     <style>html, body { background-color: #111111; }</style>
     <link rel="stylesheet" href="./styles.css">
 </head>
@@ -21,7 +21,7 @@
         <div class="header-title-row">
             <div class="app-title">
                 <span class="app-title-name">PrestoSpesa</span>
-                <span class="app-title-version">v. 2.00</span>
+                <span class="app-title-version">v. 2.01</span>
             </div>
             <button class="exit-btn" id="exitBtn" type="button" title="Esci dall'app" aria-label="Esci dall'app">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -92,8 +92,18 @@
                 </div>
             </div>
 
-            <!-- Tasto AGGIUNGI -->
-            <button class="add-btn" id="addBtn">AGGIUNGI</button>
+            <!-- Riga Toggle Segno Negativo + Tasto AGGIUNGI -->
+            <div class="add-action-row">
+                <button
+                    class="sign-toggle-btn"
+                    id="signToggleBtn"
+                    type="button"
+                    aria-pressed="false"
+                    aria-label="Attiva o disattiva importo negativo (sconto o detrazione)"
+                    title="Importo negativo (sconto / buono pasto)"
+                >−</button>
+                <button class="add-btn" id="addBtn" type="button">AGGIUNGI</button>
+            </div>
         </div>
 
         <!-- Tastierino Numerico Fisso -->
@@ -116,15 +126,29 @@
     <!-- Schermata Lista (Carrello) -->
     <div class="list-view" id="listView">
         <div class="list-header">
-            <h2>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <h2 id="listHeaderTitle">
+                <svg class="cart-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="8" cy="21" r="1"/>
                     <circle cx="19" cy="21" r="1"/>
                     <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
                 </svg>
-                Carrello
+                <span id="listHeaderLabel">Carrello</span>
             </h2>
-            <button class="close-btn" id="closeList">Chiudi</button>
+            <div class="list-header-actions normal-only">
+                <button class="export-open-btn" id="openExportBtn" type="button" title="Esporta elenco" aria-label="Esporta elenco">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span>Esporta</span>
+                </button>
+                <button class="close-btn" id="closeList" type="button">Chiudi</button>
+            </div>
+            <div class="list-header-actions selection-only">
+                <button class="select-all-btn" id="toggleSelectAllBtn" type="button">Tutti</button>
+                <button class="cancel-select-btn" id="cancelSelectionBtn" type="button">Annulla</button>
+            </div>
         </div>
         <div class="items-container" id="itemsContainer"></div>
         <div class="cart-toast-anchor">
@@ -132,7 +156,8 @@
         </div>
         <div class="list-footer">
             <div style="font-size: 1.3rem; font-weight: bold; color: #4cd964;" id="listTotal">Tot: 0,00 €</div>
-            <button class="clear-btn" id="clearBtn">Svuota</button>
+            <button class="clear-btn normal-only" id="clearBtn" type="button">Svuota</button>
+            <button class="delete-selected-btn selection-only" id="deleteSelectedBtn" type="button" disabled>Elimina (0)</button>
         </div>
     </div>
 
@@ -156,16 +181,128 @@
             </div>
             <div class="edit-field">
                 <label id="editPriceLabel" for="editPriceInput">Prezzo</label>
-                <div class="edit-price-container">
-                    <span class="edit-price-currency" aria-hidden="true">€</span>
-                    <input class="edit-price-input" id="editPriceInput" type="text" inputmode="decimal" maxlength="9" autocomplete="off">
+                <div class="edit-price-row">
+                    <button
+                        class="edit-sign-toggle-btn"
+                        id="editSignToggleBtn"
+                        type="button"
+                        aria-pressed="false"
+                        aria-label="Attiva o disattiva importo negativo"
+                        title="Importo negativo (sconto / detrazione)"
+                    >−</button>
+                    <div class="edit-price-container">
+                        <span class="edit-price-currency" aria-hidden="true">€</span>
+                        <input class="edit-price-input" id="editPriceInput" type="text" inputmode="decimal" maxlength="10" autocomplete="off">
+                    </div>
                 </div>
-                <span class="edit-hint">Fino a 4 cifre intere e 2 decimali.</span>
+                <span class="edit-hint">Fino a 4 cifre intere e 2 decimali (usa − per sconti o detrazioni).</span>
             </div>
             <p class="edit-error" id="editError" role="alert"></p>
             <div class="edit-modal-actions">
                 <button class="edit-modal-btn cancel" id="cancelEditBtn" type="button">Annulla</button>
                 <button class="edit-modal-btn save" type="submit">Salva</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Finestra Modale Esporta Spesa -->
+    <div class="export-modal-backdrop" id="exportModal" aria-hidden="true">
+        <form class="export-modal" id="exportForm" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+            <div class="export-modal-header">
+                <h2 id="exportModalTitle">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span>Esporta Spesa</span>
+                </h2>
+                <button class="export-close-x" id="closeExportXBtn" type="button" aria-label="Chiudi finestra esportazione">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="export-modal-body">
+                <!-- Casella Nome Spesa e Data -->
+                <div class="export-meta-box">
+                    <div class="export-meta-grid">
+                        <div class="export-field">
+                            <div class="export-label-row">
+                                <label for="exportNameInput">Nome Spesa</label>
+                                <span class="export-char-count" id="exportNameCounter">5/10</span>
+                            </div>
+                            <input
+                                class="export-name-input"
+                                id="exportNameInput"
+                                type="text"
+                                maxlength="10"
+                                autocomplete="off"
+                                placeholder="Spesa"
+                                aria-label="Nome della Spesa, massimo 10 caratteri"
+                            >
+                        </div>
+                        <div class="export-field">
+                            <div class="export-label-row">
+                                <label for="exportDateInput">Data</label>
+                            </div>
+                            <div class="export-date-wrapper" id="exportDateWrapper">
+                                <span class="export-date-text" id="exportDateText">--/--/----</span>
+                                <button class="export-calendar-btn" id="exportDateBtn" type="button" tabindex="-1" aria-label="Scegli una data diversa">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                                        <line x1="16" y1="2" x2="16" y2="6"/>
+                                        <line x1="8" y1="2" x2="8" y2="6"/>
+                                        <line x1="3" y1="10" x2="21" y2="10"/>
+                                    </svg>
+                                </button>
+                                <input class="export-date-native" id="exportDateInput" type="date" aria-label="Data della spesa">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="export-filename-preview">
+                        <span>File:</span>
+                        <strong id="exportFilePreview">Spesa_201226.xlsx</strong>
+                    </div>
+                    <p class="export-error" id="exportError" role="alert"></p>
+                </div>
+
+                <!-- Selezione formato -->
+                <div class="export-options" role="radiogroup" aria-label="Formato di esportazione">
+                    <label class="export-option-card selected" data-format="xlsx">
+                        <input type="radio" name="exportFormat" value="xlsx" checked>
+                        <span class="export-radio-indicator" aria-hidden="true"></span>
+                        <span class="export-option-text">
+                            <strong>Excel (.xlsx)</strong>
+                            <small>Tabella Excel formattata e pronta all'uso</small>
+                        </span>
+                    </label>
+
+                    <label class="export-option-card" data-format="json">
+                        <input type="radio" name="exportFormat" value="json">
+                        <span class="export-radio-indicator" aria-hidden="true"></span>
+                        <span class="export-option-text">
+                            <strong>JSON (.json)</strong>
+                            <small>Dataset strutturato con tipi nativi, ideale per l'importazione e l'analisi su piattaforme BI</small>
+                        </span>
+                    </label>
+
+                    <label class="export-option-card" data-format="csv">
+                        <input type="radio" name="exportFormat" value="csv">
+                        <span class="export-radio-indicator" aria-hidden="true"></span>
+                        <span class="export-option-text">
+                            <strong>CSV (.csv)</strong>
+                            <small>File tabellare UTF-8, universale per l'importazione su fogli di calcolo e piattaforme BI</small>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="export-modal-actions">
+                    <button class="export-modal-btn cancel" id="cancelExportBtn" type="button">Annulla</button>
+                    <button class="export-modal-btn confirm" id="confirmExportBtn" type="submit">Esporta</button>
+                </div>
             </div>
         </form>
     </div>
