@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>PrestoSpesa v. 2.01</title>
+    <title>PrestoSpesa v. 2.02</title>
     <style>html, body { background-color: #111111; }</style>
     <link rel="stylesheet" href="./styles.css">
 </head>
@@ -21,7 +21,7 @@
         <div class="header-title-row">
             <div class="app-title">
                 <span class="app-title-name">PrestoSpesa</span>
-                <span class="app-title-version">v. 2.01</span>
+                <span class="app-title-version">v. 2.02</span>
             </div>
             <button class="exit-btn" id="exitBtn" type="button" title="Esci dall'app" aria-label="Esci dall'app">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -134,17 +134,20 @@
                 </svg>
                 <span id="listHeaderLabel">Carrello</span>
             </h2>
-            <div class="list-header-actions normal-only">
-                <button class="export-open-btn" id="openExportBtn" type="button" title="Esporta elenco" aria-label="Esporta elenco">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                        <polyline points="7 10 12 15 17 10"/>
-                        <line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                    <span>Esporta</span>
-                </button>
-                <button class="close-btn" id="closeList" type="button">Chiudi</button>
-            </div>
+            <button class="export-open-btn normal-only" id="openExportBtn" type="button" title="Esporta elenco" aria-label="Esporta elenco">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span>Esporta</span>
+            </button>
+            <button class="close-btn normal-only" id="closeList" type="button" title="Chiudi carrello" aria-label="Chiudi carrello">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
             <div class="list-header-actions selection-only">
                 <button class="select-all-btn" id="toggleSelectAllBtn" type="button">Tutti</button>
                 <button class="cancel-select-btn" id="cancelSelectionBtn" type="button">Annulla</button>
